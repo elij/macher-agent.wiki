@@ -1,10 +1,8 @@
 ---
 name: visual-recap
-description: >-
-  Turn a PR, branch, commit, or git diff into a structured visual recap using Emacs Org-Babel, featuring file maps, API summaries, annotated diffs, and text-based wireframes.
-allowed-tools:
-  - read_file_in_workspace
-  - write_file_in_workspace
+
+description: Turn a PR, branch, commit, or git diff into a structured visual recap using Emacs Org-Babel, featuring file maps, API summaries, annotated diffs, and text-based wireframes.
+
 ---
 
 # Visual recap
