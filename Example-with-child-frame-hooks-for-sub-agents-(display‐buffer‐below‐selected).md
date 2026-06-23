@@ -1,3 +1,4 @@
+```elisp
 (defun my-macher-show-agent-window (buf)
   (let* ((buffer (get-buffer buf))
          (window (when buffer
@@ -15,3 +16,4 @@
 
 (setq macher-agent-display-subagent-fn #'my-macher-show-agent-window)
 (setq macher-agent-hide-subagent-fn #'my-macher-hide-agent-window)
+```
