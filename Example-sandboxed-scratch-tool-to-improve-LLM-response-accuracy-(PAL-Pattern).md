@@ -1,3 +1,5 @@
+citation: [PAL: Program-aided Language Models](https://arxiv.org/abs/2211.10435)
+
 ```elisp
 (macher-agent-make-tool macher-agent-eval-deno-tool
     "Evaluate JavaScript or TypeScript code to perform maths operations, string manipulation, or data generation."
