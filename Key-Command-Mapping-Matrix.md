@@ -2,6 +2,7 @@ This matrix defines how specific Claude Code commands map conceptually and techn
 
 |Claude Code Command|gptel / macher / macher-agent                                                     |
 |-------------------|----------------------------------------------------------------------------------|
+|/compact           |[macher-agent-skills](https://github.com/elij/macher-agent-skills)                |
 |/plan              |[macher-agent-skills](https://github.com/elij/macher-agent-skills)                |
 |/init              |[macher-agent-skills](https://github.com/elij/macher-agent-skills)                |
 |/btw               |`M-x macher-agent-inject-thought`                                                 |
