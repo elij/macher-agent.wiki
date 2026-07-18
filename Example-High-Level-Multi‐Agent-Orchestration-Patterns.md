@@ -1,6 +1,6 @@
 A simple guide on multi-agent orchestration. The platform is largely generalised and focus has been on performance and flexibility rather than a specific approach.
 
-**TODO**: out the box semaphore tool and self mark for reap/GC
+**TODO**: out the box semaphore tool (modelled on [pipe](https://man7.org/linux/man-pages/man2/pipe.2.html)'s blocking) and self mark for reap/GC
 
 ---
 
