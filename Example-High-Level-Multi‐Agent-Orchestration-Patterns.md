@@ -4,7 +4,7 @@ A simple guide on multi-agent orchestration. The platform is largely generalised
 
 ---
 
-### 1. Traditional Parallel Subagent (Orchestrator-Worker / Fork-Join)
+### 1. [Traditional Parallel Subagent](https://github.com/elij/macher-agent/wiki/Example-subagents-in-parallel-(Traditional-subagent-pattern)) (Orchestrator-Worker / Fork-Join)
 
 > A centralised pattern where an orchestrator divides work among isolated parallel processes and aggregates the results.
 
