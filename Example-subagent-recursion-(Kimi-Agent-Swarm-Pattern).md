@@ -1,3 +1,17 @@
+In this example a recursive chain created
+
+```mermaid
+graph TD
+    user --> |task| depth0
+    depth0 --> depth1
+    depth1 --> depth2
+    depth2 --> depth3
+    depth0 --> |answer| user
+    depth1 --> depth0
+    depth2 --> depth1
+    depth3 --> depth2
+```
+
 [Kimi Agent Swarm ](https://www.kimi.com/blog/agent-swarm)
 
 Minimal example to reproduce. Typically would involve creating skills on the VFS dynamically.
