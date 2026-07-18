@@ -1,3 +1,11 @@
+In this example a skill/preset is dynamically created and used in the instantiation of a subagent. A preset can be continuously evolved within the agent continuations.
+
+```mermaid
+graph TD
+    user --> |task| orchestrator
+    orchestrator --> |preset created by orchestrator| test-worker
+```
+
 [Voyager: An open-ended embodied agent with large language models.](https://arxiv.org/abs/2305.16291)
 
 
