@@ -1,5 +1,7 @@
 A simple guide on multi-agent orchestration. The platform is largely generalised and focus has been on performance and flexibility rather than a specific approach.
 
+**TODO**: out the box semaphore tool and self mark for reap/GC
+
 ---
 
 ### 1. Traditional Parallel Subagent (Orchestrator-Worker / Fork-Join)
