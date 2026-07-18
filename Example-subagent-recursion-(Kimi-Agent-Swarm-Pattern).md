@@ -2,7 +2,7 @@
 
 Minimal example to reproduce. Typically would involve creating skills on the VFS dynamically.
 
-*Depths > 2 only possible after 0.8.0.40*
+*Depths > 2 only possible after 0.8.0.40 where tail calls are flattened and the recursion limit is removed*
 
 **Prompt**
 
