@@ -16,7 +16,7 @@ Tools: `spawn_subagent`, `delegate_tasks_to_subagents`, `submit_task_result`
 
 ---
 
-### 2. Hierarchical Swarm (Hub-and-Spoke)
+### 2. [Hierarchical Swarm](https://github.com/elij/macher-agent/wiki/Example-subagent-recursion-(Kimi-Agent-Swarm-Pattern)) (Hub-and-Spoke)
 
 > A nested tree configuration that prevents context window saturation at the root layer by encapsulating work downstream.
 
