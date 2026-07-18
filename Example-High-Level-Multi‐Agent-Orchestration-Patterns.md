@@ -1,7 +1,5 @@
 A simple guide on multi-agent orchestration. The platform is largely generalised and focus has been on performance and flexibility rather than a specific approach.
 
-**TODO**: out the box semaphore tool (modelled on [pipe](https://man7.org/linux/man-pages/man2/pipe.2.html)'s blocking) and self mark for reap/GC
-
 ---
 
 ### 1. [Traditional Parallel Subagent](https://github.com/elij/macher-agent/wiki/Example-subagents-in-parallel-(Traditional-subagent-pattern)) (Orchestrator-Worker / Fork-Join)
@@ -35,7 +33,7 @@ Tools: `spawn_subagent`, `delegate_tasks_to_subagents`, `submit_task_result`
 - Data moves sequentially through cascading stages. The final output state of Wave 1 serves as the strictly required input state for Wave 2.
 - Polling. Wave 2 triggers automatically the moment required data components from Wave 1 are added to the VFS.
 
-`execute_subagents`, requires a custom tool used to poll the VFS for a semaphore
+`execute_subagents`, `wait_for_vfs_semaphore`
 
 ---
 
@@ -53,9 +51,9 @@ Tools: `spawn_subagent`, `delegate_tasks_to_subagents`, `submit_task_result`
 
 > Decentralised teamwork where independent agents collaborate laterally without a central authority dictating actions.
 
-- Data moves horizontally between independent workers through the VFS,  instead of reporting back to a master orchestrator.
+- Data moves horizontally between independent workers through the VFS,  instead of reporting back to a main orchestrator.
 
-Tools: `execute_subagents` and a tool to poll the VFS for new incoming messages
+Tools: `execute_subagents`, `wait_for_vfs_semaphore`
 
 ---
 
@@ -66,4 +64,4 @@ A linear relay pattern where an agent terminates its execution and passes its st
 - Complete context transfer. To eliminate context decay, an outgoing agent compresses its entire current state into durable artifacts and hands the baton off to a fresh, clean instance.
 - Response/output not in context of the agent the user interacted with, completed agents not reaped in this workflow
 
-Tools: `spawn_subagent`, and `execute_subagents`
+Tools: `spawn_subagent`, `execute_subagents`
