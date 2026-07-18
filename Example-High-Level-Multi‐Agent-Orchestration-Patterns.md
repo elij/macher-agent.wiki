@@ -39,7 +39,7 @@ Tools: `spawn_subagent`, `delegate_tasks_to_subagents`, `submit_task_result`
 
 ---
 
-### 4. Critic-Refiner Loop (Do-While Feedback)
+### 4. [Critic-Refiner Loop](https://github.com/elij/macher-agent/wiki/Example-subagent-recursion-(Kimi-Agent-Swarm-Pattern)) (Do-While Feedback)
 
 > An iterative, dual-agent loop designed to continuously improve output quality based on strict criteria.
 
