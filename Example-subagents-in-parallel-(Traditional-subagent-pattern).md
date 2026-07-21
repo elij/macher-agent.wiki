@@ -3,11 +3,9 @@
 ```mermaid
 graph TD
     user --> |task| orchestrator
-    orchestrator --> executor1
-    orchestrator --> executor2
-    orchestrator --> executor3
+    orchestrator <--> executor1
+    orchestrator <--> executor2
+    orchestrator <--> executor3
     orchestrator --> |answer| user
-    executor1 --> orchestrator
-    executor2 --> orchestrator
-    executor3 --> orchestrator
+
 ```
