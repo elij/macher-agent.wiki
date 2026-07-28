@@ -156,3 +156,43 @@ You can customise these parameters globally in your Emacs configuration or on a 
 (setq macher-agent-max-duplicate-tools 2
 (setq macher-agent-max-context-chars 2000000)
 ```
+
+## Evaluations
+
+Evaluations can be run interactively in a buffer, or headlessly in pipelines using Emacs batch mode (emacs --batch).
+
+### LLM-as-a-Judge (Metric Evaluators)
+
+Using an LLM to score the output of another LLM based on a rubric.
+
+In this recipe, we simulate a dataset of outputs and use parallel sub-agents to score them against a rubric.
+
+```elisp
+(defun macher-evals-run-metric-evaluator (dataset rubric)
+  "LLM-as-a-judge metric across a dataset in parallel."
+  (let ((tasks (cl-loop for item in dataset
+                        for idx from 1
+                        collect `(:buffer_name ,(format "*eval-worker-%d*" idx)
+                                  :instructions ,(format "Score this output out of 10 based on the rubric. 
+                                                          Rubric: %s
+                                                          Output: %s
+                                                          Reply ONLY with the integer score." 
+                                                         rubric (plist-get item :output))
+                                  :presets ("eval-judge") ; A SKILL.md defining the judge persona
+                                  :suppress_patch t))))
+    
+    ;; Agent spawning not included in example
+    ;; The orchestrator blocks until all judges submit their scores.
+    (macher-agent-execute-parallel tasks
+      (lambda (scores)
+        (let* ((int-scores (mapcar #'string-to-number scores))
+               (avg (/ (apply #'+ int-scores) (float (length int-scores)))))
+          (message "Eval Run Complete! Average Score: %.2f / 10" avg)
+          avg)))))
+
+;; Example Usage:
+(macher-evals-run-metric-evaluator 
+ '((:output "The server crashed because of a null pointer.")
+   (:output "I don't know why it crashed."))
+ "Must be technically accurate, concise, and helpful.")
+```
