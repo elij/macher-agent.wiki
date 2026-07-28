@@ -34,7 +34,7 @@ graph TD
 
 ```
 
-## 19. Translating Claude Code commands to Macher
+## Translating Claude Code commands to Macher
 
 ### Problem statement
 Terminal-based AI coding assistants such as Claude Code rely on slash commands (such as `/compact`, `/plan`, `/init`, `/btw`, `/rewind`, `/goal`, and `/statusline`) to manage conversation context, trigger specialised workflows, inject thoughts mid-session, revert changes, and display status information. In an Emacs-native environment powered by `gptel`, `macher`, and `macher-agent`, these interaction patterns are translated into idiomatic Emacs Lisp functions, interactive commands (`M-x`), mode hooks, UI header-line features, or modular skills. Understanding this translation allows users and developers to maintain equivalent or enhanced control over agent workflows directly within Emacs.
@@ -65,7 +65,7 @@ Terminal-based AI coding assistants such as Claude Code rely on slash commands (
 - **Status line display (`/statusline`)**:
   Terminal status bars displaying model configuration, token consumption, and background execution state map directly to the `gptel` UI header-line. The header-line renders real-time updates regarding active models, subagent status, and processing state at the top of the interaction window.
 
-## 20. Instrumenting the tool lifecycle hooks
+## Instrumenting the tool lifecycle hooks
 
 ### Problem statement
 Autonomous agent tools execute within complex file, buffer, and process environments. Without structured hooks into the execution lifecycle, monitoring tool activity, auditing permissions, capturing execution failures, or triggering side effects requires modifying core execution functions. Tool lifecycle hooks provide event-driven interception points across pre-execution validation, interactive permission approval, post-execution success handling, and post-execution error recovery.
