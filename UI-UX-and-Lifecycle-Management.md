@@ -1,6 +1,6 @@
 # Part 3: UI, UX, and lifecycle management
 
-## 14. Subagent UI pop-ups (window hooks)
+## Subagent UI pop-ups (window hooks)
 
 ### Problem statement
 When dispatching subagents or executing background operations, monitoring active worker processes without obscuring the primary buffer or cluttering window layouts requires flexible user interface hooks. Default Emacs window display logic may split windows unpredictably or pollute the workspace frame. Subagent window hooks allow users to control how subagent execution buffers are displayed and dismissed throughout their operational lifecycle.
@@ -85,12 +85,12 @@ The posframe approach displays floating child frames in the bottom-left corner o
 (setq macher-agent-hide-subagent-fn #'my-macher-hide-child-frame)
 ```
 
-## 15. Inline LaTeX rendering (ratex.el)
+## Inline LaTeX rendering ([ratex.el](https://github.com/elij/ratex.el))
 
 ### Problem statement
 Language models frequently generate mathematical formulas and equations formatted in LaTeX syntax, for example `$...$` or `\[...\]`. Inspecting raw markup directly in output buffers degrades readability during algorithmic or mathematical analysis. Automatic inline rendering parses LaTeX expressions and replaces them with rendered graphical equation previews in real time as the response streams into the buffer.
 
-<img alt="ratex.el" src="https://github.com/user-attachments/assets/be9c0bb8-85f0-4935-b3ea-db58434155c9" />
+<p align="center" width="100%"><img alt="ratex.el" src="https://github.com/user-attachments/assets/be9c0bb8-85f0-4935-b3ea-db58434155c9" /></p>
 
 ### Package setup and post-response rendering
 The `ratex` package provides automated LaTeX preview rendering across markdown modes. Registering a post-response hook with `gptel-post-response-functions` ensures `ratex-refresh-previews` executes as soon as a streaming response completes, rendering mathematical formulas directly within `gptel-mode` interaction buffers.
@@ -113,7 +113,7 @@ The `ratex` package provides automated LaTeX preview rendering across markdown m
                                    nil t)))))
 ```
 
-## 16. Auto-resuming saved conversations
+## Auto-resuming saved conversations
 
 ### Problem statement
 When saved chat transcripts or markdown interaction logs containing file-local variable declarations (for example `gptel-model`, `gptel-backend`, or system prompts) are reopened in a new Emacs session, Emacs initialises the buffer in standard Markdown mode without activating `gptel-mode`. Requiring manual mode activation to resume saved agent interactions creates friction during workflow restoration.
@@ -130,7 +130,7 @@ Attaching a switching function to `hack-local-variables-hook` evaluates buffer-l
 (add-hook 'hack-local-variables-hook #'my/markdown-pgtel-mode-switch)
 ```
 
-## 17. Interactive thought injection (/btw steering)
+## Interactive thought injection (/btw steering)
 
 ### Problem statement
 During long-running multi-tool executions or subagent tasks, an agent may adopt a suboptimal strategy or require updated instructions before completing its active turn. Waiting for the agent to finish all remaining tool invocations before delivering guidance consumes context space and slows iteration.
@@ -140,7 +140,7 @@ The command `M-x macher-agent-inject-thought` (accessible via the `/btw` command
 
 Upon concluding its current tool invocation, the runtime checks the pending instruction queue and injects queued user overrides directly into system directives prior to processing subsequent model evaluation turns, providing immediate steering without interrupting process state.
 
-## 18. Context rewinding and branching (/rewind)
+## Context rewinding and branching (/rewind)
 
 ### Problem statement
 When testing alternative design choices or recovering from ineffective multi-step tool calls, continuing a linear conversation thread within a contaminated context degrades model performance. Context rewinding and branching allow users to branch the chat session into isolated buffers or revert context to previous checkpoints.
