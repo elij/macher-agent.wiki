@@ -126,3 +126,33 @@ OUTPUT is the result string returned by the tool."
 
 (add-hook 'macher-agent-post-tool-use-hook #'my-macher-audit-log-hook)
 ```
+
+## Tool call caching and context pruning
+
+### Problem statement
+Long-running agent sessions frequently suffer from context rot and excessive token expenditure caused by repeated identical tool calls and context growth. In `macher-agent`, context inflation is mitigated at two levels: duplicate tool call deduplication and overall context size limits. Configuring these thresholds prevents redundant payload generation, saves tokens, and ensures prompt size stays strictly within model context windows.
+
+### Context management settings
+
+| Custom variable | Default value | Purpose |
+| --- | --- | --- |
+| **`macher-agent-max-duplicate-tools`** | `2` | Maximum number of identical tool invocations retained in conversation history before pruning duplicate outputs. |
+| **`macher-agent-max-context-chars`** | `2000000` | Soft cap on total character length across conversation context history before auto-snip/truncation routines kick in. |
+
+### Explanation of pruning mechanisms
+
+#### Tool call deduplication (`macher-agent-max-duplicate-tools`)
+When an agent loops through repetitive tasks, historical turns often accumulate identical tool executions with identical argument payloads. Setting `macher-agent-max-duplicate-tools` caps how many repeated tool outputs are preserved in the `gptel` message history. Once the threshold is reached, older identical tool call pairs are pruned or snipped, retaining only the most recent execution results needed for task completion. These filters operate exclusively on the sent payload not the active buffer.
+
+#### Context character clipping (`macher-agent-max-context-chars`)
+
+To protect against context overflow crashes when reading large files or running high-output shell commands, `macher-agent-max-context-chars` establishes a ceiling on total context history. Prior to network transmission via `gptel`, the context engine inspects buffer history and safely truncates or summarises older intermediate tool outputs if the overall prompt size exceeds this boundary.
+
+### Configuration example
+
+You can customise these parameters globally in your Emacs configuration or on a per-workspace basis:
+
+```elisp
+(setq macher-agent-max-duplicate-tools 2
+(setq macher-agent-max-context-chars 2000000)
+```
