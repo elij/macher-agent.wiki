@@ -1,6 +1,6 @@
 # Part 2: Advanced agentic patterns
 
-## 8. Programmatic tool calling (PTC)
+## Programmatic tool calling (PTC)
 
 ### Problem statement
 Executing multi-step operations or chained tool calls through language model agents traditionally requires multiple sequential round-trips. Each invocation forces the model to inspect intermediate results before issuing the next tool payload, increasing API latency, token consumption, and the risk of instruction drift. Programmatic tool calling (PTC) resolves this bottleneck by allowing the agent to construct and execute Emacs Lisp orchestration scripts in an isolated sandbox runtime. Tool primitives, control flow, loops, and intermediate data transformations execute within a single turn.
@@ -38,8 +38,9 @@ During interactive execution, the language model invokes `ptc_execution` with a 
           es_agent
           (cadr results)))"))
 ```
+<p align="center" width="100%"><img alt="PTC-execution" src="https://github.com/user-attachments/assets/bac858ef-61e0-439f-87ee-9b950d30ebe3" /></p>
 
-## 9. Recursive agent swarms (Kimi swarm pattern)
+## Recursive agent swarms (Kimi swarm pattern)
 
 ### Problem statement
 Deeply nested, stateful computations or linear sequence calculations across distributed subagents often encounter call stack depth limitations or saturate context windows if managed by a single co-ordinator. The Kimi agent swarm pattern constructs a linear, asynchronous recursive chain. Each subagent in the chain computes an intermediate state step, spawns a single child subagent, and passes the updated state forward down the chain before forwarding the final computed result back up upon completion.
@@ -101,7 +102,7 @@ CRITICAL INSTRUCTIONS:
 ### Tail-call flattening
 In earlier versions of the framework, recursive chain depths exceeding two steps were constrained by stack boundaries. By flattening tail calls into sequential asynchronous continuations, `macher-agent` eliminates the stack recursion limit, allowing deep recursive agent chains to execute safely without memory leaks or stack exhaustion.
 
-## 10. Sandboxed compute (PAL - program-aided language models)
+## Sandboxed compute (PAL - program-aided language models)
 
 ### Problem statement
 Language models frequently introduce subtle arithmetic errors or hallucinate results when performing complex numerical calculations, precise string manipulation, or algorithmic transformations purely through token prediction. Program-aided language models (PAL) separate non-deterministic reasoning from deterministic calculation. Reasoning logic is expressed as executable code, which is dispatched to an isolated sandbox tool to compute exact outputs.
@@ -159,7 +160,7 @@ For JavaScript and TypeScript environments, `macher-agent-eval-deno-tool` evalua
 ### Usage explanation
 The agent invokes these compute tools when precision calculations or programmatic data generation are required. The Emacs Lisp tool safely evaluates forms within a restricted sandbox environment, preventing unauthorised side effects. The Deno tool writes the provided TypeScript code to a temporary file, executes it in a separate process, captures standard output, and removes the temporary file upon completion.
 
-## 11. Self-evolving agent (Voyager pattern)
+## Self-evolving agent (Voyager pattern)
 
 ### Problem statement
 Pre-configured agent skills cannot anticipate every runtime requirement, domain rule, or dynamic project architecture encountered during execution. The Voyager pattern establishes a self-evolving agent framework where an orchestrator agent creates new skill definitions on demand. The orchestrator writes new `SKILL.md` files directly to the workspace, enabling immediate creation and execution of specialised subagent roles.
@@ -188,7 +189,7 @@ You are a test sub-agent. Complete the task given to you and report back using t
 3. Assign the task to the subagent using `delegate_tasks_to_subagents`, matching the target `buffer_name` and supplying `["test-worker"]` in the `presets` array.
 4. The spawned subagent executes with the dynamically generated skill instructions and returns its completed work via `submit_task_result`.
 
-## 12. Graph-based workflows (LangGraph pattern)
+## Graph-based workflows (LangGraph pattern)
 
 ### Problem statement
 Complex workflows frequently require state machines with conditional branching, node-based transitions, and cyclic execution paths that linear prompting structures cannot guarantee. The LangGraph pattern implements graph-based state machine execution natively in Emacs Lisp. This engine enables multi-node agent pipelines to run synchronously within interactive sessions or batch mode (`emacs -nw --batch`).
@@ -285,7 +286,7 @@ To execute the pipeline, assemble node definitions and edge mappings into a grap
 (message "Agent Response: %s" (plist-get final-state :response))
 ```
 
-## 13. Agent-native artefacts (visual recap via Org-Babel)
+## Agent-native artefacts (visual recap via Org-Babel)
 
 ### Problem statement
 Reviewing extensive code changes across multiple workspace files, schema updates, or API alterations through raw diff outputs requires substantial cognitive effort. Agent-native visual recaps synthesise complex workspace diffs into structured Emacs Org-Babel documents. These recaps combine high-level architectural narratives, API tables, annotated code diffs, and text-based UI wireframes, giving reviewers a clear structural map of changes before examining raw source code.
