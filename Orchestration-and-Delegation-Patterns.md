@@ -1,6 +1,6 @@
 # Part 1: Orchestration and delegation patterns
 
-## 1. Fork-join parallel execution (traditional subagents)
+## Fork-join parallel execution (traditional subagents)
 
 ### Problem statement
 Complex engineering operations often require performing multiple independent tasks concurrently, such as auditing multiple source files, running parallel test suites, or generating distinct sub-components. In a single-threaded agent context, executing these tasks sequentially consumes excessive context space and slows overall execution. The fork-join pattern allows a primary orchestrator agent to split a workload into parallel fragments, dispatch isolated subagents to perform the work, block execution until all subagents report back, and aggregate the returned outputs into a single consolidated result.
@@ -42,7 +42,7 @@ graph TD
     executor3 --> orchestrator
 ```
 
-## 2. The fire-and-forget worker (background tasks)
+## The fire-and-forget worker (background tasks)
 
 ### Problem statement
 Certain tasks do not require synchronous result aggregation. Operations like background compilation, long-running static analysis, or independent log inspection should run without blocking the active user or primary orchestrator context. The fire-and-forget pattern dispatches tasks to isolated worker buffers and immediately returns control to the caller.
@@ -71,7 +71,7 @@ At the Emacs Lisp level, background tasks are initiated by passing a task specif
             (macher-agent-tool-response-status result))))
 ```
 
-## 3. Hub-and-spoke (hierarchical delegation)
+## Hub-and-spoke (hierarchical delegation)
 
 ### Problem statement
 When facing extensive multi-layered tasks, delegating all subtasks directly from a single root orchestrator causes prompt context window degradation. The hub-and-spoke pattern builds a hierarchical tree of agents. A top-level root agent delegates broad domain responsibilities to intermediate manager subagents, which in turn delegate focused tasks to downstream leaf workers. Work is encapsulated within lower tiers, keeping the root context clean.
@@ -103,7 +103,7 @@ Programmatically, hub-and-spoke hierarchies are constructed by nesting calls to 
       (message "Leaf worker completed: %s" worker-res)))))
 ```
 
-## 4. Parallel execution in waves (dependency graphs)
+## Parallel execution in waves (dependency graphs)
 
 ### Problem statement
 Complex workflows often consist of distinct stages where tasks in a subsequent wave depend strictly on virtual file system state or data produced during a prior wave. For example, code generation must finish before static analysis or test execution can begin. Staged pipeline execution enforces these dependencies across concurrent workers.
@@ -121,7 +121,7 @@ Wave 1 subagents are dispatched using `execute_subagents` to perform initial cod
 (wait_for_vfs_semaphore :path "api/schema.json")
 ```
 
-## 5. Do-while feedback loop (critic-refiner)
+## Do-while feedback loop (critic-refiner)
 
 ### Problem statement
 Generating high-precision artefacts often requires iterative evaluation and refinement. A single prompt may fail to satisfy complex constraints or style guidelines. The do-while feedback pattern pairs a producer agent with a read-only critic agent in a loop. The producer generates or updates an artefact, the critic evaluates the artefact against quality criteria, and feedback is supplied back to the producer until requirements are satisfied or maximum iterations are reached.
@@ -154,7 +154,7 @@ Programmatically, a feedback loop is implemented using a recursive Emacs Lisp fu
          (run-critic-refiner-loop buffer-name (1+ iteration) max-iterations))))))
 ```
 
-## 6. Peer-to-peer / lateral communication
+## Peer-to-peer / lateral communication
 
 ### Problem statement
 In decentralised agent architectures, independent workers need to coordinate and exchange data directly without routing every message back through a central orchestrator. Peer-to-peer communication reduces central prompt overhead and allows direct, autonomous collaboration across workers.
@@ -172,7 +172,7 @@ Multiple subagents are spawned concurrently using `execute_subagents`. Rather th
 (wait_for_vfs_semaphore :path "shared/data-spec.json")
 ```
 
-## 7. Context-preserving handoff (linear continuations)
+## Context-preserving handoff (linear continuations)
 
 ### Problem statement
 When an agent performs long sequential tasks, its conversation buffer grows large, leading to context window saturation, increased token costs, and degraded instruction following. Context-preserving handoff transfers operational control to a fresh subagent buffer while terminating the exhausted buffer, preserving continuity without context decay.
