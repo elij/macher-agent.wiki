@@ -1,5 +1,39 @@
 # Part 4: Architecture, hooks, and integrations
 
+
+```mermaid
+graph TD
+    gptel --> macher
+    macher --> macher-agent
+
+    subgraph world [World]
+        direction LR
+        block
+        emacs-buffer[buffer]
+    end
+
+    subgraph macher-context [Macher Context]
+        files
+        buffer
+        media
+    end
+
+    subgraph elisp-sandbox [Elisp Sandbox]
+        direction LR
+        evaluator[safe evaluator]
+        primitives[programmatic tool calling]
+    end
+
+    gptel --> |gated| world
+    macher --> files
+    macher-context --> |diff/ediff/vdiff mode| world
+    macher-agent --> buffer
+    macher-agent --> media
+    macher-context -->|macher-agent<br /> continuations + tools| macher-context 
+    macher-agent --> |sandboxed execution| elisp-sandbox
+
+```
+
 ## 19. Translating Claude Code commands to Macher
 
 ### Problem statement
@@ -9,12 +43,12 @@ Terminal-based AI coding assistants such as Claude Code rely on slash commands (
 
 | Claude Code command | gptel, Macher, and macher-agent implementation |
 | --- | --- |
-| `/compact` | `[macher-agent-skills](https://github.com/elij/macher-agent-skills)` |
-| `/plan` | `[macher-agent-skills](https://github.com/elij/macher-agent-skills)` |
-| `/init` | `[macher-agent-skills](https://github.com/elij/macher-agent-skills)` |
+| `/compact` | [macher-agent-skills](https://github.com/elij/macher-agent-skills) |
+| `/plan` | [macher-agent-skills](https://github.com/elij/macher-agent-skills) |
+| `/init` | [macher-agent-skills](https://github.com/elij/macher-agent-skills) |
 | `/btw` | `M-x macher-agent-inject-thought` |
 | `/rewind` | `M-x gptel-org-branching-context`, `M-x macher-agent-branch-chat`, `M-x diff-apply-hunk` (to already applied hunk) |
-| `/goal` | `[macher-agent-skills](https://github.com/elij/macher-agent-skills)` |
+| `/goal` | [macher-agent-skills](https://github.com/elij/macher-agent-skills) |
 | `/statusline` | gptel UI header-line |
 
 ### Explanation of key mappings
