@@ -90,6 +90,8 @@ The posframe approach displays floating child frames in the bottom-left corner o
 ### Problem statement
 Language models frequently generate mathematical formulas and equations formatted in LaTeX syntax, for example `$...$` or `\[...\]`. Inspecting raw markup directly in output buffers degrades readability during algorithmic or mathematical analysis. Automatic inline rendering parses LaTeX expressions and replaces them with rendered graphical equation previews in real time as the response streams into the buffer.
 
+<img alt="ratex.el" src="https://github.com/user-attachments/assets/be9c0bb8-85f0-4935-b3ea-db58434155c9" />
+
 ### Package setup and post-response rendering
 The `ratex` package provides automated LaTeX preview rendering across markdown modes. Registering a post-response hook with `gptel-post-response-functions` ensures `ratex-refresh-previews` executes as soon as a streaming response completes, rendering mathematical formulas directly within `gptel-mode` interaction buffers.
 
