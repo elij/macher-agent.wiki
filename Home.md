@@ -4,10 +4,10 @@ The Macher Agent Cookbook is a reference guide for multi-agent workflows, agenti
 
 ## Table of contents
 
-- [[Orchestration-and-Delegation-Patterns|Part 1: Orchestration and delegation patterns]]
-- [[Advanced-Agentic-Patterns|Part 2: Advanced agentic patterns]]
-- [[UI-UX-and-Lifecycle-Management|Part 3: UI, UX, and lifecycle management]]
-- [[Architecture-Hooks-and-Integrations|Part 4: Architecture, hooks, and integrations]]
+- [Orchestration-and-Delegation-Patterns|Part 1: Orchestration and delegation patterns](https://github.com/elij/macher-agent/wiki/Orchestration-and-Delegation-Patterns)
+- [Advanced-Agentic-Patterns|Part 2: Advanced agentic patterns](https://github.com/elij/macher-agent/wiki/Advanced-Agentic-Patterns)
+- [UI-UX-and-Lifecycle-Management|Part 3: UI, UX, and lifecycle management](https://github.com/elij/macher-agent/wiki/UI-UX-and-Lifecycle-Management)
+- [Architecture-Hooks-and-Integrations|Part 4: Architecture, hooks, and integrations](https://github.com/elij/macher-agent/wiki/Architecture-Hooks-and-Integrations)
 
 ## Cookbook patterns
 
