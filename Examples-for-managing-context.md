@@ -2,7 +2,7 @@
 
 You can adjust limits, remove individual steps, or register custom transformation functions in your Emacs configuration.
 
-To adjust thresholds:
+To adjust thresholds. Max characters is a snip style truncation that removes tool response and old parts of the conversation as a moving window. Tool deduplication looks at the tool parameters and removes previous calls to the same tool (leaving only the last in the context window):
 
 ```elisp
 (setq macher-agent-max-duplicate-tools 2)
