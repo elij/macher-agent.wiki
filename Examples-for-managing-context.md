@@ -1,46 +1,33 @@
-Naive snip (takes into account boundaries and leaves conversations intact)
+### Configuring and extending the pipeline
+
+You can adjust limits, remove individual steps, or register custom transformation functions in your Emacs configuration.
+
+To adjust thresholds:
 
 ```elisp
-(defcustom my/max-context-chars 16000
-  "The approximate maximum character length of the context history to send.
-The actual length will be slightly shorter to ensure it snaps to a safe message boundary.
-16,000 characters is approximately 4,000 tokens."
-  :type 'integer
-  :group 'macher-agent)
-
-(defun my/nip-by-length-transformer (_fsm)
-  "Truncate the hidden prompt buffer to `my/max-context-chars`.
-Safely snaps to the exact boundary of a user turn to prevent cutting mid-message."
-  (when-let* (((numberp macher-agent-max-context-chars))
-              ((> (buffer-size) macher-agent-max-context-chars)))
-    (save-excursion
-      (let* ((target-pt (max (point-min) (- (point-max) macher-agent-max-context-chars)))
-             (safe-pt (point-min)))
-        
-        (goto-char target-pt)
-        
-        ;; Search backwards for the nearest gptel response block
-        (if-let* ((match (text-property-search-backward 'gptel 'response t)))
-            ;; The exact end of the previous response is the start of the next user prompt
-            (setq safe-pt (prop-match-end match))
-          ;; If no response is found before the cutoff, we are inside the very first user prompt
-          (setq safe-pt (point-min)))
-        
-        (when (> safe-pt (point-min))
-          (delete-region (point-min) safe-pt)
-          ;; Clean up any orphaned leading whitespace or newlines left behind
-          (goto-char (point-min))
-          (when (looking-at "^[ \t\n\r]+")
-            (replace-match "")))))))
-
-;; Register the transformer locally or globally
-(add-hook 'gptel-prompt-transform-functions #'my/snip-by-length-transformer)
-
+(setq macher-agent-max-duplicate-tools 2)
+(setq macher-agent-max-context-chars 24000)
 ```
 
-Max conversations to send
+To remove a specific transformer from the pipeline:
+
 ```elisp
-(setq-local gptel--num-messages-to-send 3)
+(setq macher-agent-prompt-transformers
+      (remove 'macher-agent-transformer-deduplicate-tools
+              macher-agent-prompt-transformers))
 ```
 
-Other recommendations are ephemeral file reading and test fixture running subagents.
+To define and attach a custom prompt transformer:
+
+```elisp
+(defun my-custom-prompt-cleaner (_fsm)
+  "Remove debug markers from the prompt buffer before transmission."
+  (save-excursion
+    (goto-char (point-min))
+    (while (re-search-forward "\\[DEBUG\\]" nil t)
+      (replace-match ""))))
+
+(add-to-list 'macher-agent-prompt-transformers
+             'my-custom-prompt-cleaner
+             t)
+```
