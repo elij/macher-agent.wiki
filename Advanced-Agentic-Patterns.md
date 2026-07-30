@@ -225,18 +225,16 @@ Node functions accept a state property list, modify parameters, and return the u
 
 ```elisp
 (defun macher-agent-extract-last-response (buffer)
-  "Extract the propertised LLM response block from BUFFER using gptel bounds."
+  "Extract the final response block from BUFFER."
   (with-current-buffer buffer
     (save-excursion
       (goto-char (point-max))
-      (if-let* ((bound (previous-single-property-change (point-max) 'gptel)))
-          (buffer-substring bound (point-max))
-        (let ((delimiter (concat "^" (regexp-quote (or (bound-and-true-p gptel-prompt-prefix) "***")))))
-          (if (re-search-backward delimiter nil t)
-              (progn
-                (forward-line 1)
-                (buffer-substring (point) (point-max)))
-            (buffer-substring (point-min) (point-max))))))))
+      (buffer-substring
+       (or (previous-single-property-change (point-max) 'gptel)
+           (when (re-search-backward (concat "^" (regexp-quote gptel-prompt-prefix)) nil t)
+             (line-beginning-position 2))
+           (point-min))
+       (point-max)))))
 
 (defun my-node-human-input (state)
   "Set the discrete task instruction for the upcoming turn."
