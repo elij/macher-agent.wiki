@@ -213,22 +213,18 @@ The core structure for defining and evaluating the state machine relies on a uni
   "Run the GRAPH starting at ENTRYPOINT with INITIAL-STATE."
   (let ((state (copy-tree initial-state))
         (current-node entrypoint))
-    
     (while current-node
-      (let* ((node-def (alist-get current-node graph))
-             (action (plist-get node-def :action))
-             (next-node (plist-get node-def :next)))
-        
-        (unless action 
-          (error "No action defined for node: %s" current-node))
-        
-        (setq state (funcall action state))
-        
-        (if (member current-node halt-after)
-            (setq current-node nil)
-          (setq current-node (if (functionp next-node)
-                                 (funcall next-node state)
-                               next-node)))))
+      (let ((node-def (alist-get current-node graph)))
+        (if-let* ((action (plist-get node-def :action)))
+            (progn
+              (setq state (funcall action state))
+              (if (member current-node halt-after)
+                  (setq current-node nil)
+                (let ((next-node (plist-get node-def :next)))
+                  (setq current-node (if (functionp next-node)
+                                         (funcall next-node state)
+                                       next-node)))))
+          (error "No action defined for node: %s" current-node))))
     state))
 ```
 
@@ -236,44 +232,56 @@ The core structure for defining and evaluating the state machine relies on a uni
 Node functions accept a state property list, modify parameters, and return the updated state. Instead of relying on manual thread blocking, the node delegates execution to the PTC sandbox. The sandbox leverages a generator-based execution model to evaluate the request and automatically yields control back to the graph runner when the result is ready.
 
 ```elisp
-(defun my-node-human-input (state)
-  "Extract the prompt and append it to the chat history state."
-  (let* ((prompt (plist-get state :prompt))
-         (history (plist-get state :chat_history))
-         (chat-item `(:role "user" :content ,prompt)))
+(defun macher-agent-extract-last-response (buffer)
+  "Extract the propertised LLM response block from BUFFER using gptel bounds."
+  (with-current-buffer buffer
+    (save-excursion
+      (goto-char (point-max))
+      (if-let* ((bound (previous-single-property-change (point-max) 'gptel)))
+          (buffer-substring bound (point-max))
+        (let ((delimiter (concat "^" (regexp-quote (or (bound-and-true-p gptel-prompt-prefix) "***")))))
+          (if (re-search-backward delimiter nil t)
+              (progn
+                (forward-line 1)
+                (buffer-substring (point) (point-max)))
+            (buffer-substring (point-min) (point-max))))))))
 
-    (plist-put state :chat_history (append history (list chat-item)))))
+(defun my-node-human-input (state)
+  "Set the discrete task instruction for the upcoming turn."
+  (let ((prompt (plist-get state :prompt)))
+    (plist-put state :instruction prompt)))
 
 (defun my-node-ai-response (state)
-  "Query the LLM using the PTC sandbox for evaluation."
-  (let* ((history (plist-get state :chat_history))
-         (prompt (mapconcat (lambda (x) (plist-get x :content)) history "\n\n"))
-         (response (macher-agent-ptc-sandbox-evaluate prompt))
-         (chat-item `(:role "system" :content ,response)))
-  
-    (plist-put state :response response)
-    (plist-put state :chat_history (append history (list chat-item)))))
+  "Query the LLM using sub-agent execution across the persistent graph buffer."
+  (let* ((instruction (plist-get state :instruction))
+         (target-buffer (plist-get state :buffer_name))
+         (response-text nil))
+    
+    (macher-agent-execute-subagents-tool
+     `(:tasks [(:buffer_name ,target-buffer
+               :instructions ,instruction)])
+     (lambda (_buffer-names)
+       (when-let* ((buf (get-buffer target-buffer)))
+         (setq response-text (macher-agent-extract-last-response buf)))))
+    
+    (plist-put state :buffer_name target-buffer)
+    (plist-put state :response response-text)))
 ```
 
 ### Executing the pipeline
 To execute the pipeline, assemble the node definitions and edge mappings into an association list. Each node acts as a key that points to a property list containing its action function and its next destination.
 
 ```elisp
-(setq my-agent-graph
+(setq my-agent-graph 
       '((human_input . (:action my-node-human-input
                         :next ai_response))
-        (ai_response . (:action my-node-ai-response
+        (ai_response  . (:action my-node-ai-response
                         :next human_input))))
 
-(setq initial-agent-state 
-      (list :prompt "Provide a summary of the project architecture." 
-            :chat_history nil))
-
-(setq final-state 
-      (macher-agent-graph-run my-agent-graph 
-                              initial-agent-state 
-                              'human_input 
-                              '(ai_response)))
+(setq final-state (macher-agent-graph-run my-agent-graph 
+                                          '(:buffer_name "*macher-graph-session*")
+                                          'human_input
+                                          '(ai_response)))
 
 (message "Agent Response: %s" (plist-get final-state :response))
 ```
