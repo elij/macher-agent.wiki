@@ -108,7 +108,7 @@ In earlier versions of the framework, recursive chain depths exceeding two steps
 Language models frequently introduce subtle arithmetic errors or hallucinate results when performing complex numerical calculations, precise string manipulation, or algorithmic transformations purely through token prediction. Program-aided language models (PAL) separate non-deterministic reasoning from deterministic calculation. Reasoning logic is expressed as executable code, which is dispatched to an isolated sandbox tool to compute exact outputs.
 
 ### Emacs Lisp evaluation tool
-The Emacs Lisp evaluation tool executes code using `macher-agent-execute-response`, capturing output or errors. the `ptc_execution` tool is the preferred tool for PAL and comes with `macher-agent`. The implementation below should be expanded if permissions beyond the default side-effect-free and pure tagged functions is needed:
+The Emacs Lisp evaluation tool executes code using `macher-agent-ptc-execution-tool`, capturing output or errors. the `ptc_execution` tool is the preferred tool for PAL and comes with `macher-agent`. The implementation below should be expanded if permissions beyond the default side-effect-free and pure tagged functions is needed:
 
 ```elisp
 (macher-agent-make-tool
