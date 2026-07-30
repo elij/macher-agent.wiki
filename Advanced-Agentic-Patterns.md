@@ -209,8 +209,8 @@ Complex workflows frequently require state machines with conditional branching, 
 The core structure for defining and evaluating the state machine relies on a unified association list. The execution collapses into a straightforward loop that evaluates the current node and looks up the `:next` property to determine the routing destination. 
 
 ```elisp
-(defun macher-agent-graph-run (graph initial-state entrypoint &optional halt-after)
-  "Run the GRAPH starting at ENTRYPOINT with INITIAL-STATE."
+(defun macher-agent-graph-run (graph initial-state entrypoint)
+  "Run the GRAPH starting at ENTRYPOINT with INITIAL-STATE until a nil transition."
   (let ((state (copy-tree initial-state))
         (current-node entrypoint))
     (while current-node
@@ -218,12 +218,10 @@ The core structure for defining and evaluating the state machine relies on a uni
         (if-let* ((action (plist-get node-def :action)))
             (progn
               (setq state (funcall action state))
-              (if (member current-node halt-after)
-                  (setq current-node nil)
-                (let ((next-node (plist-get node-def :next)))
-                  (setq current-node (if (functionp next-node)
-                                         (funcall next-node state)
-                                       next-node)))))
+              (let ((next-node (plist-get node-def :next)))
+                (setq current-node (if (functionp next-node)
+                                       (funcall next-node state)
+                                     next-node))))
           (error "No action defined for node: %s" current-node))))
     state))
 ```
@@ -276,7 +274,7 @@ To execute the pipeline, assemble the node definitions and edge mappings into an
       '((human_input . (:action my-node-human-input
                         :next ai_response))
         (ai_response  . (:action my-node-ai-response
-                        :next human_input))))
+                        :next nil))))
 
 (setq final-state (macher-agent-graph-run my-agent-graph 
                                           '(:buffer_name "*macher-graph-session*")
