@@ -209,21 +209,15 @@ Complex workflows frequently require state machines with conditional branching, 
 The core structure for defining and evaluating the state machine relies on a unified association list. The execution collapses into a straightforward loop that evaluates the current node and looks up the `:next` property to determine the routing destination. 
 
 ```elisp
-(defun macher-agent-graph-run (graph initial-state entrypoint)
-  "Run the GRAPH starting at ENTRYPOINT with INITIAL-STATE until a nil transition."
-  (let ((state (copy-tree initial-state))
-        (current-node entrypoint))
-    (while current-node
-      (let ((node-def (alist-get current-node graph)))
-        (if-let* ((action (plist-get node-def :action)))
-            (progn
-              (setq state (funcall action state))
-              (let ((next-node (plist-get node-def :next)))
-                (setq current-node (if (functionp next-node)
-                                       (funcall next-node state)
-                                     next-node))))
-          (error "No action defined for node: %s" current-node))))
-    state))
+(defun macher-agent-graph-run (graph state node)
+  "Run GRAPH starting at NODE with STATE until a nil transition."
+  (setq state (copy-tree state))
+  (while node
+    (pcase-let ((`(:action ,action :next ,next) (alist-get node graph)))
+      (unless action (error "No action defined for node: %s" node))
+      (setq state (funcall action state)
+            node (if (functionp next) (funcall next state) next))))
+  state)
 ```
 
 ### Defining node functions
