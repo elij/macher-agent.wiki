@@ -108,26 +108,31 @@ In earlier versions of the framework, recursive chain depths exceeding two steps
 Language models frequently introduce subtle arithmetic errors or hallucinate results when performing complex numerical calculations, precise string manipulation, or algorithmic transformations purely through token prediction. Program-aided language models (PAL) separate non-deterministic reasoning from deterministic calculation. Reasoning logic is expressed as executable code, which is dispatched to an isolated sandbox tool to compute exact outputs.
 
 ### Emacs Lisp evaluation tool
-The Emacs Lisp evaluation tool executes code forms inside `macher-agent-sandbox-run`, capturing output or errors:
+The Emacs Lisp evaluation tool executes code using `macher-agent-execute-response`, capturing output or errors. the `ptc_execution` tool is the preferred tool for PAL and comes with `macher-agent`. The implementation below should be expanded if permissions beyond the default side-effect-free and pure tagged functions is needed:
 
 ```elisp
-(macher-agent-make-tool macher-agent-eval-elisp-tool
-    "Evaluate Emacs Lisp code to perform maths operations, string manipulation, or data generation."
-  :category "compute"
-  :args '((:name "code" :type string :description "The Emacs Lisp code to evaluate. The final form will be returned to you."))
-  :command-fn (lambda (payload)
-                (let* ((code (plist-get payload :code))
-                       (expression (condition-case nil
-                                       (car (read-from-string (format "(progn %s)" code)))
-                                     (error nil)))
-                       (result (if expression
-                                   (condition-case err
-                                       (let ((res (macher-agent-sandbox-run expression '(message))))
-                                         (format "%S" res))
-                                     (error (error-message-string err)))
-                                 "ERROR: Failed to parse code.")))
-                  (make-macher-agent-lisp-result-response
-                   :payload (format "EVALUATION RESULT:\n%s" result)))))
+(macher-agent-make-tool
+    macher-agent-ptc-execution-tool
+    "Execute an Emacs Lisp orchestration script. Use this to orchestrate multiple tools, \
+spawn sub-agents, and handle complex asynchronous workflows in a single step."
+  :category "execution"
+  :args
+  '((
+     :name "script"
+     :type string
+     :description "The Emacs Lisp script to execute. Use standard let*, mapcar, dolist, \
+and permitted tool primitives."))
+  :command-fn
+  (lambda (payload _context _root)
+    (if-let*
+        ((script (plist-get payload :script)))
+        (make-macher-agent-ptc-response
+         :payload script
+         :primitives
+         '(
+           nreverse sort delete delq nconc plist-put aset puthash remhash
+           error signal message random emacs-version))
+      (error "No script provided for PTC execution"))))
 ```
 
 ### Deno evaluation tool
