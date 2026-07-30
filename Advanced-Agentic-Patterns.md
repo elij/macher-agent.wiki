@@ -200,50 +200,40 @@ You are a test sub-agent. Complete the task given to you and report back using t
 2. Spawn a subagent buffer (for example, `*test-subagent*`) using `spawn_subagent`, referencing the newly written preset `"test-worker"` in the `presets` array.
 3. Assign the task to the subagent using `delegate_tasks_to_subagents`, matching the target `buffer_name` and supplying `["test-worker"]` in the `presets` array.
 4. The spawned subagent executes with the dynamically generated skill instructions and returns its completed work via `submit_task_result`.
-
 ## Graph-based workflows (LangGraph pattern)
 
 ### Problem statement
-Complex workflows frequently require state machines with conditional branching, node-based transitions, and cyclic execution paths that linear prompting structures cannot guarantee. The LangGraph pattern implements graph-based state machine execution natively in Emacs Lisp. This engine enables multi-node agent pipelines to run synchronously within interactive sessions or batch mode (`emacs -nw --batch`).
+Complex workflows frequently require state machines with conditional branching, node-based transitions, and cyclic execution paths that linear prompting structures cannot guarantee. The LangGraph pattern implements graph-based state machine execution natively in Emacs Lisp. This engine enables multi-node agent pipelines to run synchronously, relying on the Programmatic Tool Calling (PTC) sandbox to handle asynchronous operations without locking the editor interface.
 
 ### Complete graph engine implementation
+The core structure for defining and evaluating the state machine relies on a unified association list. The execution collapses into a straightforward loop that evaluates the current node and looks up the `:next` property to determine the routing destination. 
+
 ```elisp
-(require 'cl-lib)
-
-(cl-defstruct macher-agent-graph-app
-  nodes
-  edges
-  state
-  entrypoint)
-
-(defun macher-agent-graph-build (&key nodes edges state entrypoint)
-  "Compile the state machine graph."
-  (make-macher-agent-graph-app :nodes nodes :edges edges :state state :entrypoint entrypoint))
-
-(defun macher-agent-graph-run (app &key halt-after inputs)
-  "Run the graph, injecting initial INPUTS into the state."
-  (let* ((current-node (macher-agent-graph-app-entrypoint app))
-         (state (copy-sequence (macher-agent-graph-app-state app)))
-         (edges (macher-agent-graph-app-edges app))
-         (nodes (macher-agent-graph-app-nodes app)))
-    
-    (cl-loop for (k v) on inputs by 'cddr do (setq state (plist-put state k v)))
+(defun macher-agent-graph-run (graph initial-state entrypoint &optional halt-after)
+  "Run the GRAPH starting at ENTRYPOINT with INITIAL-STATE."
+  (let ((state (copy-tree initial-state))
+        (current-node entrypoint))
     
     (while current-node
-      (let ((node-fn (alist-get current-node nodes)))
-        (unless node-fn (error "No function defined for node: %s" current-node))
+      (let* ((node-def (alist-get current-node graph))
+             (action (plist-get node-def :action))
+             (next-node (plist-get node-def :next)))
         
-        (setq state (funcall node-fn state))
+        (unless action 
+          (error "No action defined for node: %s" current-node))
+        
+        (setq state (funcall action state))
         
         (if (member current-node halt-after)
             (setq current-node nil)
-          (setq current-node (alist-get current-node edges)))))
-    
+          (setq current-node (if (functionp next-node)
+                                 (funcall next-node state)
+                               next-node)))))
     state))
 ```
 
 ### Defining node functions
-Node functions accept a state property list, modify parameters, and return the updated state. Because `macher-agent` decouples core execution from the user interface, node functions can spawn isolated temporary buffers, mount skills, and execute synchronous LLM requests using `accept-process-output`:
+Node functions accept a state property list, modify parameters, and return the updated state. Instead of relying on manual thread blocking, the node delegates execution to the PTC sandbox. The sandbox leverages a generator-based execution model to evaluate the request and automatically yields control back to the graph runner when the result is ready.
 
 ```elisp
 (defun my-node-human-input (state)
@@ -255,45 +245,35 @@ Node functions accept a state property list, modify parameters, and return the u
     (plist-put state :chat_history (append history (list chat-item)))))
 
 (defun my-node-ai-response (state)
-  "Query the LLM synchronously using macher-agent's native compositing engine."
+  "Query the LLM using the PTC sandbox for evaluation."
   (let* ((history (plist-get state :chat_history))
          (prompt (mapconcat (lambda (x) (plist-get x :content)) history "\n\n"))
-         (response nil)
-         (done nil))
-    
-    (with-temp-buffer
-      (when (fboundp 'macher-agent--apply-composed-skills)
-        (macher-agent--apply-composed-skills '("macher-agent-worker")))
-      
-      (gptel-request prompt
-                     :callback (lambda (res info)
-                                 (setq response res)
-                                 (setq done t))))
-
-    (while (not done)
-      (accept-process-output nil 0.1))
+         (response (macher-agent-ptc-sandbox-evaluate prompt))
+         (chat-item `(:role "system" :content ,response)))
   
-    (let ((chat-item `(:role "system" :content ,response)))
-      (plist-put state :response response)
-      (plist-put state :chat_history (append history (list chat-item))))))
+    (plist-put state :response response)
+    (plist-put state :chat_history (append history (list chat-item)))))
 ```
 
-### Compiling and running the graph
-To execute the pipeline, assemble node definitions and edge mappings into a graph application structure:
+### Executing the pipeline
+To execute the pipeline, assemble the node definitions and edge mappings into an association list. Each node acts as a key that points to a property list containing its action function and its next destination.
 
 ```elisp
-(setq my-agent-graph 
-      (macher-agent-graph-build
-       :nodes '((human_input . my-node-human-input)
-                (ai_response . my-node-ai-response))
-       :edges '((human_input . ai_response)
-                (ai_response . human_input))
-       :state '(:chat_history nil)
-       :entrypoint 'human_input))
+(setq my-agent-graph
+      '((human_input . (:action my-node-human-input
+                        :next ai_response))
+        (ai_response . (:action my-node-ai-response
+                        :next human_input))))
 
-(setq final-state (macher-agent-graph-run my-agent-graph 
-                                          :halt-after '(ai_response) 
-                                          :inputs '(:prompt "Provide a summary of the project architecture.")))
+(setq initial-agent-state 
+      (list :prompt "Provide a summary of the project architecture." 
+            :chat_history nil))
+
+(setq final-state 
+      (macher-agent-graph-run my-agent-graph 
+                              initial-agent-state 
+                              'human_input 
+                              '(ai_response)))
 
 (message "Agent Response: %s" (plist-get final-state :response))
 ```
