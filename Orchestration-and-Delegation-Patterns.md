@@ -6,20 +6,18 @@
 Complex engineering operations often require performing multiple independent tasks concurrently, such as auditing multiple source files, running parallel test suites, or generating distinct sub-components. In a single-threaded agent context, executing these tasks sequentially consumes excessive context space and slows overall execution. The fork-join pattern allows a primary orchestrator agent to split a workload into parallel fragments, dispatch isolated subagents to perform the work, block execution until all subagents report back, and aggregate the returned outputs into a single consolidated result.
 
 ### Interactive execution
-In an interactive session, the orchestrator invokes `delegate_tasks_to_subagents`. The tool accepts an array of task definitions, each specifying a target buffer name, specific instructions, and optional skill presets. Calling `delegate_tasks_to_subagents` blocks the orchestrator until every subagent completes its assigned task, returning a combined string containing the status and output of each worker.
+In an interactive session, the orchestrator invokes `delegate_tasks_to_subagents`. The tool accepts an array of task definitions, each specifying a target buffer name and specific instructions (preset skill configurations are specified when spawning subagents via `execute_subagents` or `spawn_subagent`). Calling `delegate_tasks_to_subagents` blocks the orchestrator until every subagent completes its assigned task, returning a combined string containing the status and output of each worker.
 
 ```lisp
 (delegate_tasks_to_subagents
  :tasks [(:buffer_name "*subagent-audit-auth*"
-          :instructions "Analyse security implementation in auth.el."
-          :presets ["elisp-expert"])
+          :instructions "Analyse security implementation in auth.el.")
          (:buffer_name "*subagent-audit-db*"
-          :instructions "Analyse query performance in database.el."
-          :presets ["elisp-expert"])])
+          :instructions "Analyse query performance in database.el.")])
 ```
 
 ### Programmatic execution
-Programmatically, the orchestrator leverages `macher-agent-execute-parallel`. This function accepts a list of task property lists and a final callback closure. Tasks are spawned concurrently via `macher-agent-spawn-task`. Results are collected into an indexed list using a completion vector and counter box. When the final task completes, `macher-agent-execute-parallel` executes the callback with the full list of task outputs.
+Programmatically, the orchestrator leverages `macher-agent-execute-parallel`. This function accepts a list of task property lists and a final callback closure. Instead of using a completion vector and counter box, tasks are managed via the Pub/Sub Event Bus architecture (`macher-agent-workspace-event-bus`). For each task, `macher-agent-execute-parallel` emits a `SEND_MESSAGE` event payload containing instructions and metadata while tracking task IDs in `macher-agent--task-registry`. As workers complete, `ARTIFACT_UPDATE` event payloads containing status and data are published back to the event bus and pushed to the parent agent's `macher-agent--inbox`. The orchestrator uses `macher-agent-a2a-await-tasks` to poll the inbox for matching `ARTIFACT_UPDATE` payloads across all generated task IDs until complete, at which point `final-callback` is executed with the full list of aggregated task outputs.
 
 ```elisp
 (macher-agent-execute-parallel
@@ -59,7 +57,7 @@ The active agent calls `execute_subagents` with an array of task objects. The to
 ```
 
 ### Programmatic execution
-At the Emacs Lisp level, background tasks are initiated by passing a task specification plist containing `:background t` to `macher-agent-spawn-task`. The function registers a completion callback for background logging or notification while returning control instantly to the caller thread.
+At the Emacs Lisp level, background tasks are initiated by passing a task specification plist containing `:background t` to `macher-agent-spawn-task`. The function registers a completion callback for background logging or notification while returning control instantly to the caller thread. Task response properties such as status and output data are extracted from the result plist using standard extraction functions (`(plist-get result :status)` and `(plist-get result :data)`).
 
 ```elisp
 (macher-agent-spawn-task
@@ -67,8 +65,9 @@ At the Emacs Lisp level, background tasks are initiated by passing a task specif
    :instructions "Generate offline documentation index"
    :background t)
  (lambda (result)
-   (message "Background task finished with status: %s"
-            (macher-agent-tool-response-status result))))
+   (message "Background task finished with status: %s, data: %s"
+            (plist-get result :status)
+            (plist-get result :data))))
 ```
 
 ## Hub-and-spoke (hierarchical delegation)
@@ -109,7 +108,7 @@ Programmatically, hub-and-spoke hierarchies are constructed by nesting calls to 
 Complex workflows often consist of distinct stages where tasks in a subsequent wave depend strictly on virtual file system state or data produced during a prior wave. For example, code generation must finish before static analysis or test execution can begin. Staged pipeline execution enforces these dependencies across concurrent workers.
 
 ### Interactive execution
-Wave 1 subagents are dispatched using `execute_subagents` to perform initial code generation or refactoring tasks. Concurrently or immediately afterwards, Wave 2 subagents are spawned and instructed to call `wait_for_vfs_semaphore` with a targeted file path. The Wave 2 agents remain suspended until the specified file is created or mutated in the virtual file system, at which point the semaphore unlocks and Wave 2 execution proceeds.
+Wave 1 subagents are dispatched using `execute_subagents` to perform initial code generation or refactoring tasks. Concurrently or immediately afterwards, Wave 2 subagents are spawned and call `wait_for_vfs_semaphore` with a targeted resource path. `wait_for_vfs_semaphore` emits an `ACQUIRE_LOCK` event payload over `macher-agent-workspace-event-bus` (tracked in `macher-agent--vfs-lock-table`). When the lock is granted, a `LOCK_GRANTED` payload is pushed to the agent's `macher-agent--inbox`. `macher-agent-a2a-await-lock` polls the inbox for this lock grant payload to unlock execution and proceed with Wave 2, rather than directly watching physical disk file creation or VFS disk mutations.
 
 ```lisp
 ;; Wave 1: Dispatched to create the interface schema
@@ -160,7 +159,7 @@ Programmatically, a feedback loop is implemented using a recursive Emacs Lisp fu
 In decentralised agent architectures, independent workers need to coordinate and exchange data directly without routing every message back through a central orchestrator. Peer-to-peer communication reduces central prompt overhead and allows direct, autonomous collaboration across workers.
 
 ### Interactive execution
-Multiple subagents are spawned concurrently using `execute_subagents`. Rather than returning results directly to the orchestrator, workers write shared state, intermediate data, or signalling flags to workspace files using `write_file_in_workspace`. Peer agents monitor these workspace paths using `wait_for_vfs_semaphore`, resuming execution automatically when peer outputs become available.
+Multiple subagents are spawned concurrently using `execute_subagents`. Rather than returning results directly to the orchestrator, workers write shared state, intermediate data, or signalling flags to workspace files using `write_file_in_workspace`. Peer agents coordinate access using `wait_for_vfs_semaphore`, which emits an `ACQUIRE_LOCK` event payload over `macher-agent-workspace-event-bus`. The event bus listener manages locks via `macher-agent--vfs-lock-table` and delivers a `LOCK_GRANTED` payload into the peer agent's `macher-agent--inbox`. Execution resumes automatically via `macher-agent-a2a-await-lock` when the lock payload is received, avoiding direct polling of physical disk or VFS state.
 
 ```lisp
 ;; Peer worker 1 writes intermediate result to virtual file system
@@ -193,7 +192,7 @@ Programmatically, context handoff is implemented by creating a new subagent buff
 
 ```elisp
 (defun perform-context-handoff (current-buf new-buf-name root context)
-  (let ((next-buf (macher-agent-add-subagent new-buf-name root nil context nil)))
+  (let ((next-buf (macher-agent-add-subagent new-buf-name nil (current-buffer) root context)))
     (with-current-buffer current-buf
       (setq-local macher-agent--ready-to-reap t)
       (add-hook 'gptel-post-response-functions #'macher-agent-post-response-reaper nil t))

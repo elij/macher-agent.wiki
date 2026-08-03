@@ -122,12 +122,12 @@ When saved chat transcripts or markdown interaction logs containing file-local v
 Attaching a switching function to `hack-local-variables-hook` evaluates buffer-local configurations after local variables are set. If a buffer-local `gptel-model` variable is detected, the function automatically enables `gptel-mode`, restoring conversation capabilities seamlessly.
 
 ```elisp
-(defun my/markdown-pgtel-mode-switch ()
+(defun my/markdown-gptel-mode-switch ()
   "Switch mode if a gptel-model variable exists."
     (when (local-variable-p 'gptel-model)
       (gptel-mode)))
 
-(add-hook 'hack-local-variables-hook #'my/markdown-pgtel-mode-switch)
+(add-hook 'hack-local-variables-hook #'my/markdown-gptel-mode-switch)
 ```
 
 ## Interactive thought injection (/btw steering)

@@ -153,7 +153,7 @@ To protect against context overflow crashes when reading large files or running 
 You can customise these parameters globally in your Emacs configuration or on a per-workspace basis:
 
 ```elisp
-(setq macher-agent-max-duplicate-tools 2
+(setq macher-agent-max-duplicate-tools 2)
 (setq macher-agent-max-context-chars 2000000)
 ```
 
@@ -185,7 +185,9 @@ In this recipe, we simulate a dataset of outputs and use parallel sub-agents to 
     ;; The orchestrator blocks until all judges submit their scores.
     (macher-agent-execute-parallel tasks
       (lambda (scores)
-        (let* ((int-scores (mapcar #'string-to-number scores))
+        (let* ((int-scores (mapcar (lambda (s)
+                                     (string-to-number (plist-get s :data)))
+                                   scores))
                (avg (/ (apply #'+ int-scores) (float (length int-scores)))))
           (message "Eval Run Complete! Average Score: %.2f / 10" avg)
           avg)))))

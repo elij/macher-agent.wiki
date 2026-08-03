@@ -13,11 +13,11 @@ The Macher Agent Cookbook is a reference guide for multi-agent workflows, agenti
 
 ### Part 1: Orchestration and delegation patterns
 
-* Parallel subagent execution: Distributes isolated tasks across concurrent subagent processes and merges the resulting outputs upon completion using an orchestrator-worker model.
+* Parallel subagent execution: Distributes isolated tasks across concurrent subagent processes and merges the resulting outputs upon completion using an orchestrator-worker model powered by `macher-agent-a2a-await-tasks` and event bus notification (`SEND_MESSAGE` / `ARTIFACT_UPDATE`).
 * Hierarchical swarm: Constructs nested tree configurations to delegate granular tasks downstream and aggregate results layer by layer, preventing context window saturation at the root node.
-* Dependency graph waves: Executes multi-stage pipelines where execution waves are gated by Virtual File System data dependencies and semaphores.
+* Dependency graph waves: Executes multi-stage pipelines where execution waves are gated by Virtual File System data dependencies and semaphores using `ACQUIRE_LOCK` and `LOCK_GRANTED` events.
 * Critic-refiner loop: Implements a cyclic do-while feedback loop between a generator agent writing content and a read-only critic agent evaluating output against specific criteria.
-* Peer-to-peer agent teams: Enables decentralised, lateral collaboration between independent agents exchanging data directly through the Virtual File System without central orchestration.
+* Peer-to-peer agent teams: Enables decentralised, lateral collaboration between independent agents exchanging `SEND_MESSAGE` and `ARTIFACT_UPDATE` events over `macher-agent-workspace-event-bus` without central orchestration.
 * Sequential state handoffs: Passes compressed context and task state sequentially from a terminating agent to a fresh instance to avoid context window degradation.
 
 ### Part 2: Advanced agentic patterns
@@ -38,7 +38,8 @@ The Macher Agent Cookbook is a reference guide for multi-agent workflows, agenti
 
 ### Part 4: Architecture, hooks, and integrations
 
+* Event-driven architecture: Centers around `macher-agent-workspace-event-bus`, processing event payloads including `SEND_MESSAGE`, `ARTIFACT_UPDATE`, `ACQUIRE_LOCK`, and `LOCK_GRANTED` alongside `macher-agent-a2a-await-tasks`.
 * Inline LaTeX preview rendering: Automatically renders embedded mathematical previews within active chat buffers and refreshes them following LLM response generation.
 * Key command mapping matrix: Maps command-line interaction patterns, such as branching, thought injection, and context pruning, to Emacs-native functions.
 * Event-driven lifecycle hooks: Intercepts session events, tool calls, permission requests, and execution errors by hooking into the lifecycle execution pipeline.
-* Virtual File System staging: Isolates file and buffer edits inside an in-memory Virtual File System, allowing interactive diff review before committing changes to physical storage.
+* Virtual File System staging: Isolates file and buffer edits inside an in-memory Virtual File System, utilizing resource locks (`ACQUIRE_LOCK` and `LOCK_GRANTED`), allowing interactive diff review before committing changes to physical storage.

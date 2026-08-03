@@ -75,7 +75,7 @@ allowed-tools:
   - spawn_subagent
   - delegate_tasks_to_subagents
   - submit_task_result
-  - eval_elisp
+  - ptc_execution
 ---
 You are a node in a linear, asynchronous recursive chain. Your job is to compute the Fibonacci sequence by stepping forward and passing the state to a SINGLE child.
 
@@ -123,20 +123,18 @@ spawn sub-agents, and handle complex asynchronous workflows in a single step."
      :description "The Emacs Lisp script to execute. Use standard let*, mapcar, dolist, \
 and permitted tool primitives."))
   :command-fn
-  (lambda (payload _context _root)
+  (lambda (payload context _root callback)
     (if-let*
         ((script (plist-get payload :script)))
-        (make-macher-agent-ptc-response
-         :payload script
-         :primitives
-         '(
-           nreverse sort delete delq nconc plist-put aset puthash remhash
-           error signal message random emacs-version))
+        (macher-agent-execute-ptc-script
+         script context
+         (lambda (res) (funcall callback res))
+         (lambda (err) (funcall callback err)))
       (error "No script provided for PTC execution"))))
 ```
 
 ### Deno evaluation tool
-For JavaScript and TypeScript environments, `macher-agent-eval-deno-tool` evaluates scripts via the external Deno runtime:
+For JavaScript and TypeScript environments, custom tools can be registered to evaluate scripts via external runtimes. Note that `eval-deno` (`macher-agent-eval-deno-tool`) is an illustrative user extension example and not a built-in tool in `skills/scripts/`:
 
 ```elisp
 (macher-agent-make-tool
@@ -242,17 +240,23 @@ Node functions accept a state property list, modify parameters, and return the u
     (plist-put state :instruction prompt)))
 
 (defun my-node-ai-response (state)
-  "Query the LLM using sub-agent execution across the persistent graph buffer."
+  "Query the LLM using sub-agent execution across the persistent graph buffer.
+Note: Tool functions created via `macher-agent-make-tool' require `callback'
+as the first argument when called directly as functions, or use
+`delegate_tasks_to_subagents' for synchronous graph node steps."
   (let* ((instruction (plist-get state :instruction))
          (target-buffer (plist-get state :buffer_name))
          (response-text nil))
     
+    ;; Tool functions created via `macher-agent-make-tool` require `callback`
+    ;; as the first argument when called directly as functions, or use
+    ;; `delegate_tasks_to_subagents` for synchronous graph node steps.
     (macher-agent-execute-subagents-tool
-     `(:tasks [(:buffer_name ,target-buffer
-               :instructions ,instruction)])
      (lambda (_buffer-names)
        (when-let* ((buf (get-buffer target-buffer)))
-         (setq response-text (macher-agent-extract-last-response buf)))))
+         (setq response-text (macher-agent-extract-last-response buf))))
+     `(:tasks [(:buffer_name ,target-buffer
+               :instructions ,instruction)]))
     
     (plist-put state :buffer_name target-buffer)
     (plist-put state :response response-text)))
