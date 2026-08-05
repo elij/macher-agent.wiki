@@ -1,12 +1,12 @@
 # Part 3: UI, UX, and lifecycle management
 
-## Subagent UI pop-ups (window hooks)
+## Sub-agent UI pop-ups (window hooks)
 
 ### Problem statement
-When dispatching subagents or executing background operations, monitoring active worker processes without obscuring the primary buffer or cluttering window layouts requires flexible user interface hooks. Default Emacs window display logic may split windows unpredictably or pollute the workspace frame. Subagent window hooks allow users to control how subagent execution buffers are displayed and dismissed throughout their operational lifecycle.
+When dispatching sub-agents or executing background operations, monitoring active worker processes without obscuring the primary buffer or cluttering window layouts requires flexible user interface hooks. Default Emacs window display logic may split windows unpredictably or pollute the workspace frame. Sub-agent window hooks allow users to control how sub-agent execution buffers are displayed and dismissed throughout their operational lifecycle.
 
 ### Option A: Bottom window splits using display-buffer-below-selected
-The `display-buffer-below-selected` approach presents subagent buffers in a dedicated horizontal window split beneath the active buffer. Setting fixed height constraints ensures agent progress remains visible without disrupting primary workspace navigation. Once the subagent concludes execution, the corresponding window is removed automatically.
+The `display-buffer-below-selected` approach presents sub-agent buffers in a dedicated horizontal window split beneath the active buffer. Setting fixed height constraints ensures agent progress remains visible without disrupting primary workspace navigation. Once the sub-agent concludes execution, the corresponding window is removed automatically.
 
 ```elisp
 (defun my-macher-show-agent-window (buf)
@@ -29,7 +29,7 @@ The `display-buffer-below-selected` approach presents subagent buffers in a dedi
 ```
 
 ### Option B: Posframe overlay using posframe-show
-The posframe approach displays floating child frames in the bottom-left corner of the parent frame via `posframe-show`. Multiple concurrent subagent pop-ups are stacked vertically by maintaining a counter and calculating positional offsets based on window dimensions and mode-line height. This provides a non-intrusive floating overlay that leaves buffer window configurations untouched.
+The posframe approach displays floating child frames in the bottom-left corner of the parent frame via `posframe-show`. Multiple concurrent sub-agent pop-ups are stacked vertically by maintaining a counter and calculating positional offsets based on window dimensions and mode-line height. This provides a non-intrusive floating overlay that leaves buffer window configurations untouched.
 
 ```elisp
 (require 'cl-lib)
@@ -85,7 +85,7 @@ The posframe approach displays floating child frames in the bottom-left corner o
 (setq macher-agent-hide-subagent-fn #'my-macher-hide-child-frame)
 ```
 
-## Inline LaTeX rendering ([ratex.el](https://github.com/elij/ratex.el))
+## Inline LaTeX rendering (ratex.el)
 
 ### Problem statement
 Language models frequently generate mathematical formulas and equations formatted in LaTeX syntax, for example `$...$` or `\[...\]`. Inspecting raw markup directly in output buffers degrades readability during algorithmic or mathematical analysis. Automatic inline rendering parses LaTeX expressions and replaces them with rendered graphical equation previews in real time as the response streams into the buffer.
@@ -133,12 +133,12 @@ Attaching a switching function to `hack-local-variables-hook` evaluates buffer-l
 ## Interactive thought injection (/btw steering)
 
 ### Problem statement
-During long-running multi-tool executions or subagent tasks, an agent may adopt a suboptimal strategy or require updated instructions before completing its active turn. Waiting for the agent to finish all remaining tool invocations before delivering guidance consumes context space and slows iteration.
+During long-running multi-tool executions or sub-agent tasks, an agent may adopt a suboptimal strategy or require updated instructions before completing its active turn. Waiting for the agent to finish all remaining tool invocations before delivering guidance consumes context space and slows iteration.
 
 ### Steering mechanism and execution queue
 The command `M-x macher-agent-inject-thought` (accessible via the `/btw` command) allows interactive instruction injection while the agent executes in the background. When invoked, it prompts the user for a directive string and queues it using `macher-agent-add-pending-instruction` formatted as a user override.
 
-Upon concluding its current tool invocation, the runtime checks the pending instruction queue and injects queued user overrides directly into system directives prior to processing subsequent model evaluation turns, providing immediate steering without interrupting process state.
+Upon concluding its current tool invocation, the runtime checks the pending instruction queue and injects queued user overrides directly into system directives prior to processing subsequent model evaluation turns via `macher-agent--format-directives`, providing immediate steering without interrupting process state.
 
 ## Context rewinding and branching (/rewind)
 

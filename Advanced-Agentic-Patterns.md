@@ -6,7 +6,9 @@
 Executing multi-step operations or chained tool calls through language model agents traditionally requires multiple sequential round-trips. Each invocation forces the model to inspect intermediate results before issuing the next tool payload, increasing API latency, token consumption, and the risk of instruction drift. Programmatic tool calling (PTC) resolves this bottleneck by allowing the agent to construct and execute Emacs Lisp orchestration scripts in an isolated sandbox runtime. Tool primitives, control flow, loops, and intermediate data transformations execute within a single turn.
 
 ### Setup in SKILL.md
-Agent skills defined in `SKILL.md` register permitted tool primitives by declaring a `ptc-primitives` list in their YAML frontmatter header. The framework automatically detects these primitives and injects instructions into the system prompt, directing the agent to use the `ptc_execution` tool for script execution.
+Agent skills defined in `SKILL.md` register permitted tool primitives by declaring a `ptc-primitives` list in their YAML frontmatter header. Frontmatter properties are extracted during skill initialisation and persisted into `gptel--known-presets`. When PTC primitives are active, the pipeline step `macher-agent-a2a-pipe--append-ptc-directive` appends PTC prompt hints to `:hidden-directives`, directing the agent to use the `ptc_execution` tool for script execution via `macher-agent--inject-ptc-prompt`. In addition, frontmatter can specify an initial request `boot-directive`, which is stored in `gptel--known-presets` and set as `macher-agent--boot-directive`.
+
+PTC tool use is described in the LLM system directive.
 
 ```markdown
 ---
@@ -17,9 +19,10 @@ allowed-tools:
 ptc-primitives:
   - spawn_subagent
   - delegate_tasks_to_subagents
-  - read_file
+  - read_files_in_workspace
+boot-directive: "Perform initial workspace checks before executing instructions."
 ---
-You are equipped with programmatic tool calling capabilities. Use the `ptc_execution` tool to orchestrate complex operations in a single script turn.
+You are an orchestrator etc.
 ```
 
 ### Interactive and LLM usage
@@ -43,7 +46,7 @@ During interactive execution, the language model invokes `ptc_execution` with a 
 ## Recursive agent swarms (Kimi swarm pattern)
 
 ### Problem statement
-Deeply nested, stateful computations or linear sequence calculations across distributed subagents often encounter call stack depth limitations or saturate context windows if managed by a single co-ordinator. The Kimi agent swarm pattern constructs a linear, asynchronous recursive chain. Each subagent in the chain computes an intermediate state step, spawns a single child subagent, and passes the updated state forward down the chain before forwarding the final computed result back up upon completion.
+Deeply nested, stateful computations or linear sequence calculations across distributed sub-agents often encounter call stack depth limitations or saturate context windows if managed by a single coordinator. The Kimi agent swarm pattern constructs a linear, asynchronous recursive chain. Each sub-agent in the chain computes an intermediate state step, spawns a single child sub-agent, and passes the updated state forward down the chain before forwarding the final computed result back up upon completion.
 
 ### Execution flow
 ```mermaid
@@ -108,7 +111,7 @@ In earlier versions of the framework, recursive chain depths exceeding two steps
 Language models frequently introduce subtle arithmetic errors or hallucinate results when performing complex numerical calculations, precise string manipulation, or algorithmic transformations purely through token prediction. Program-aided language models (PAL) separate non-deterministic reasoning from deterministic calculation. Reasoning logic is expressed as executable code, which is dispatched to an isolated sandbox tool to compute exact outputs.
 
 ### Emacs Lisp evaluation tool
-The Emacs Lisp evaluation tool executes code using `macher-agent-ptc-execution-tool`, capturing output or errors. the `ptc_execution` tool is the preferred tool for PAL and comes with `macher-agent`. The implementation below should be expanded if permissions beyond the default side-effect-free and pure tagged functions is needed:
+The Emacs Lisp evaluation tool executes code using `macher-agent-ptc-execution-tool`, capturing output or errors. The `ptc_execution` tool is the preferred tool for PAL and comes with `macher-agent`. The implementation below should be expanded if permissions beyond default side-effect-free and pure tagged functions are needed:
 
 ```elisp
 (macher-agent-make-tool
@@ -173,7 +176,7 @@ The agent invokes these compute tools when precision calculations or programmati
 ## Self-evolving agent (Voyager pattern)
 
 ### Problem statement
-Pre-configured agent skills cannot anticipate every runtime requirement, domain rule, or dynamic project architecture encountered during execution. The Voyager pattern establishes a self-evolving agent framework where an orchestrator agent creates new skill definitions on demand. The orchestrator writes new `SKILL.md` files directly to the workspace, enabling immediate creation and execution of specialised subagent roles.
+Pre-configured agent skills cannot anticipate every runtime requirement, domain rule, or dynamic project architecture encountered during execution. The Voyager pattern establishes a self-evolving agent framework where an orchestrator agent creates new skill definitions on demand. The orchestrator writes new `SKILL.md` files directly to the workspace, enabling immediate creation and execution of specialised sub-agent roles.
 
 ### Evolution workflow
 ```mermaid
@@ -182,22 +185,24 @@ graph TD
     orchestrator --> |preset created by orchestrator| test-worker
 ```
 
-### Dynamic skill creation and subagent execution
-1. Write a new skill definition file using `write_file_in_workspace` at path `skills/test-worker/SKILL.md`. The file must contain a YAML frontmatter block declaring the skill metadata and allowed tools, followed by the system instruction prompt:
+### Dynamic skill creation and sub-agent execution
+1. Write a new skill definition file using `write_file_in_workspace` at path `skills/test-worker/SKILL.md`. The file must contain a YAML frontmatter block declaring the skill metadata, optional `boot-directive`, and allowed tools, followed by the system instruction prompt:
 
 ```markdown
 ---
 name: "test-worker"
 description: "A test worker preset for testing sub-agent submission."
+boot-directive: "Verify workspace dependencies before commencing task."
 allowed-tools:
   - submit_task_result
 ---
 You are a test sub-agent. Complete the task given to you and report back using the `submit_task_result` tool.
 ```
 
-2. Spawn a subagent buffer (for example, `*test-subagent*`) using `spawn_subagent`, referencing the newly written preset `"test-worker"` in the `presets` array.
-3. Assign the task to the subagent using `delegate_tasks_to_subagents`, matching the target `buffer_name` and supplying `["test-worker"]` in the `presets` array.
-4. The spawned subagent executes with the dynamically generated skill instructions and returns its completed work via `submit_task_result`.
+2. Spawn a sub-agent buffer (for example, `*test-subagent*`) using `spawn_subagent`, referencing the newly written preset `"test-worker"` in the `presets` array.
+3. Assign the task to the sub-agent using `delegate_tasks_to_subagents`, matching the target `buffer_name` and supplying `["test-worker"]` in the `presets` array.
+4. The spawned sub-agent executes with the dynamically generated skill instructions and returns its completed work via `submit_task_result`.
+
 ## Graph-based workflows (LangGraph pattern)
 
 ### Problem statement
@@ -246,7 +251,8 @@ as the first argument when called directly as functions, or use
 `delegate_tasks_to_subagents' for synchronous graph node steps."
   (let* ((instruction (plist-get state :instruction))
          (target-buffer (plist-get state :buffer_name))
-         (response-text nil))
+         (response-text nil)
+         (done nil))
     
     ;; Tool functions created via `macher-agent-make-tool` require `callback`
     ;; as the first argument when called directly as functions, or use
@@ -254,10 +260,14 @@ as the first argument when called directly as functions, or use
     (macher-agent-execute-subagents-tool
      (lambda (_buffer-names)
        (when-let* ((buf (get-buffer target-buffer)))
-         (setq response-text (macher-agent-extract-last-response buf))))
+         (setq response-text (macher-agent-extract-last-response buf)))
+       (setq done t))
      `(:tasks [(:buffer_name ,target-buffer
                :instructions ,instruction)]))
     
+    (while (not done)
+      (accept-process-output nil 0.1))
+
     (plist-put state :buffer_name target-buffer)
     (plist-put state :response response-text)))
 ```
@@ -274,8 +284,7 @@ To execute the pipeline, assemble the node definitions and edge mappings into an
 
 (setq final-state (macher-agent-graph-run my-agent-graph 
                                           '(:buffer_name "*macher-graph-session*")
-                                          'human_input
-                                          '(ai_response)))
+                                          'human_input))
 
 (message "Agent Response: %s" (plist-get final-state :response))
 ```

@@ -1,6 +1,5 @@
 # Part 4: Architecture, hooks, and integrations
 
-
 ```mermaid
 graph TD
     gptel --> macher
@@ -31,7 +30,6 @@ graph TD
     macher-agent --> media
     macher-context -->|macher-agent<br /> continuations + tools| macher-context 
     macher-agent --> |sandboxed execution| elisp-sandbox
-
 ```
 
 ## Translating Claude Code commands to Macher
@@ -57,13 +55,13 @@ Terminal-based AI coding assistants such as Claude Code rely on slash commands (
   In Claude Code, slash commands like `/compact` (pruning conversation history), `/plan` (generating execution blueprints), `/init` (initialising workspace configuration files), and `/goal` (defining target objectives) execute built-in CLI routines. In `macher-agent`, these capabilities are structured as modular skill definitions inside the `macher-agent-skills` repository. Agents inspect or dynamically load skill packages containing system prompts, tool rules, and workflow guidelines to perform these operations natively without requiring dedicated slash-command parsers in the terminal.
 
 - **Mid-flight thought injection (`/btw`)**:
-  The `/btw` command allows users to submit supplementary context or guidance without interrupting an active agent execution loop. In Macher, this functionality is provided by `M-x macher-agent-inject-thought`. Invoking this interactive command prompts the user for input and queues it within a pending thought buffer. When the agent completes its current tool execution, the queued thought is prepended to the next prompt turn, steering agent behaviour dynamically.
+  The `/btw` command allows users to submit supplementary context or guidance without interrupting an active agent execution loop. In Macher, this functionality is provided by `M-x macher-agent-inject-thought`. Invoking this interactive command prompts the user for input and queues it within a pending thought buffer via `macher-agent-add-pending-instruction`. When the agent completes its current tool execution, the queued thought is prepended to the next prompt turn via `macher-agent--format-directives`, steering agent behaviour dynamically.
 
 - **Context rewind and state reversion (`/rewind`)**:
   Reverting conversation history or file modifications maps to three distinct Emacs mechanisms. Conversation history branching is handled via `M-x gptel-org-branching-context` or `M-x macher-agent-branch-chat`, creating parallel conversation trees without overwriting prior turns. For reversing workspace file edits, `M-x diff-apply-hunk` can be executed on reverse diff hunks to revert individual changes staged in the Virtual File System or written to disk.
 
 - **Status line display (`/statusline`)**:
-  Terminal status bars displaying model configuration, token consumption, and background execution state map directly to the `gptel` UI header-line. The header-line renders real-time updates regarding active models, subagent status, and processing state at the top of the interaction window.
+  Terminal status bars displaying model configuration, token consumption, and background execution state map directly to the `gptel` UI header-line. The header-line renders real-time updates regarding active models, sub-agent status, and processing state at the top of the interaction window.
 
 ## Instrumenting the tool lifecycle hooks
 
@@ -127,6 +125,37 @@ OUTPUT is the result string returned by the tool."
 (add-hook 'macher-agent-post-tool-use-hook #'my-macher-audit-log-hook)
 ```
 
+## Point-to-point A2A and pipeline directives
+
+### Point-to-point A2A architecture
+In earlier iterations of `macher-agent`, communication between sub-agents and orchestrators relied on a global event bus (`macher-agent-workspace-event-bus`) and event emitters (`macher-agent-emit`). Both `macher-agent-workspace-event-bus` and `macher-agent-emit` have been completely removed. Communication now uses direct point-to-point Agent-to-Agent (A2A) callback bindings via `macher-agent--vfs-a2a-callback` and `macher-agent-a2a-dispatch`.
+
+When a sub-agent is spawned, a lexical callback closure (`macher-agent--a2a-callback`) is bound directly to the sub-agent buffer. Virtual File System resource locks use `wait_for_vfs_semaphore`, which registers closure callbacks in `macher-agent--pending-callbacks` and invokes `macher-agent--vfs-a2a-callback` with an `ACQUIRE_LOCK` payload. Locks are tracked in `macher-agent--vfs-lock-table` and executed directly without event bus polling.
+
+### Refactored hidden directives pipeline
+Sub-agent initialisation and payload construction are handled by a chained reducer pipeline (`macher-agent-a2a-pipeline-functions`). Hidden directives are managed dynamically through a generic directive accumulator:
+- `macher-agent-a2a-pipe--append-ptc-directive`: Appends Programmatic Tool Calling (PTC) prompt hints to `:hidden-directives` when PTC primitives are active.
+- `macher-agent-a2a-pipe--set-boot-directive`: Injects boot directives into `:hidden-directives` on initial requests.
+- `macher-agent-a2a-pipe--set-hidden-directive`: Accumulates all directive strings in `(plist-get state :hidden-directives)`, joins them with double newlines (`\n\n`), and sets the buffer-local variable `macher-agent--hidden-subagent-directive`.
+
+Crucially, task submission instructions ("CRITICAL DIRECTIVE: You MUST use the `submit_task_result` tool...") are embedded directly in the tool description of `submit_task_result.el` rather than being hardcoded in the pipeline code.
+
+### First-request boot directives
+Skills defined in `SKILL.md` files can declare a `boot-directive` property in their frontmatter header. During skill initialisation via `macher-agent-initialize-skills`, the `boot-directive` is extracted and persisted into `gptel--known-presets`. When a preset is applied to a sub-agent buffer, `boot-directive` is stored in the buffer-local variable `macher-agent--boot-directive`.
+
+During A2A dispatch, `macher-agent-a2a-pipe--set-boot-directive` inspects the child buffer to determine if the request is initial by checking whether any text property with key `gptel` and value `response` exists (using `(text-property-any (point-min) (point-max) 'gptel 'response)`). If absent, the boot directive is injected into `:hidden-directives` for that initial request only, preventing duplicate boot prompt overhead on subsequent turns.
+
+## Safe handlers for hallucinated tool calls
+
+### Problem statement
+Language models occasionally generate tool call responses referencing non-existent, hallucinated, or unrecognised tool names (for example, generating a tool call for `search_web` when only `search_in_workspace` is registered). Unhandled hallucinated tool calls cause `gptel` or execution handlers to fail with type errors or nil dereferences when attempting to access tool properties.
+
+### Phantom tool injection advice
+To ensure resilience against hallucinated tool calls, `macher-agent-gptel-tools.el` applies around advice to three key `gptel` handler functions:
+1. `gptel--handle-pre-tool`: Advised by `macher-agent--patch-hallucinated-tool-calls`. Intercepts incoming tool use calls in the active request state machine (FSM) info plist. If a tool name is not found in the authorised `:tools` list, a phantom `gptel-tool` structure is dynamically constructed and prepended to `:tools`.
+2. `gptel--handle-tool-use`: Advised by `macher-agent--patch-hallucinated-tool-calls`. When the state machine executes tool calls, any phantom tool struct returns a safe error string (for example, `"Error: Tool 'hallucinated_name' is not available."`) back to the model without crashing the execution loop.
+3. `gptel--display-tool-results`: Advised by `macher-agent--patch-display-tool-results`. Inspects `tool-results` lists prior to buffer rendering. If any entry contains a `nil` tool or an unrecognised tool specification, it matches the call against FSM `:tool-use` records and injects a phantom tool struct, guaranteeing that buffer rendering and result block formatting complete safely.
+
 ## Tool call caching and context pruning
 
 ### Problem statement
@@ -137,7 +166,7 @@ Long-running agent sessions frequently suffer from context rot and excessive tok
 | Custom variable | Default value | Purpose |
 | --- | --- | --- |
 | **`macher-agent-max-duplicate-tools`** | `2` | Maximum number of identical tool invocations retained in conversation history before pruning duplicate outputs. |
-| **`macher-agent-max-context-chars`** | `2000000` | Soft cap on total character length across conversation context history before auto-snip/truncation routines kick in. |
+| **`macher-agent-max-context-chars`** | `'((nil . 2000000))` | Alist mapping model symbols (or `nil` fallback) to integer character limits for context history. |
 
 ### Explanation of pruning mechanisms
 
@@ -146,7 +175,9 @@ When an agent loops through repetitive tasks, historical turns often accumulate 
 
 #### Context character clipping (`macher-agent-max-context-chars`)
 
-To protect against context overflow crashes when reading large files or running high-output shell commands, `macher-agent-max-context-chars` establishes a ceiling on total context history. Prior to network transmission via `gptel`, the context engine inspects buffer history and safely truncates or summarises older intermediate tool outputs if the overall prompt size exceeds this boundary.
+To protect against context overflow crashes when reading large files or running high-output shell commands, `macher-agent-max-context-chars` establishes model-specific character limits. The variable is structured as an association list mapping model symbols (or `nil` as a fallback) to integer character limits.
+
+The resolution helper `macher-agent--get-max-context-chars` determines the applicable character limit for the current model by inspecting `gptel-model`, resolving backend model aliases via `macher-agent-resolve-backend-and-model`, and looking up the matching entry in `macher-agent-max-context-chars`. If no explicit model entry matches, it falls back to the `nil` key value. Prior to network transmission, `macher-agent-transformer-snip-context` uses this resolved limit to truncate older intermediate tool outputs safely at turn boundaries.
 
 ### Configuration example
 
@@ -154,14 +185,17 @@ You can customise these parameters globally in your Emacs configuration or on a 
 
 ```elisp
 (setq macher-agent-max-duplicate-tools 2)
-(setq macher-agent-max-context-chars 2000000)
+(setq macher-agent-max-context-chars
+      '((gpt-4o . 500000)
+        (claude-3-5-sonnet . 1000000)
+        (nil . 2000000)))
 ```
 
 ## Evaluations
 
-Evaluations can be run interactively in a buffer, or headlessly in pipelines using Emacs batch mode (emacs --batch).
+Evaluations can be run interactively in a buffer, or headlessly in pipelines using Emacs batch mode (`emacs --batch`).
 
-### LLM-as-a-Judge (Metric Evaluators)
+### LLM-as-a-judge (metric evaluators)
 
 Using an LLM to score the output of another LLM based on a rubric.
 

@@ -1,12 +1,12 @@
 # Part 1: Orchestration and delegation patterns
 
-## Fork-join parallel execution (traditional subagents)
+## Fork-join parallel execution (traditional sub-agents)
 
 ### Problem statement
-Complex engineering operations often require performing multiple independent tasks concurrently, such as auditing multiple source files, running parallel test suites, or generating distinct sub-components. In a single-threaded agent context, executing these tasks sequentially consumes excessive context space and slows overall execution. The fork-join pattern allows a primary orchestrator agent to split a workload into parallel fragments, dispatch isolated subagents to perform the work, block execution until all subagents report back, and aggregate the returned outputs into a single consolidated result.
+Complex engineering operations often require performing multiple independent tasks concurrently, such as auditing multiple source files, running parallel test suites, or generating distinct sub-components. In a single-threaded agent context, executing these tasks sequentially consumes excessive context space and slows overall execution. The fork-join pattern allows a primary orchestrator agent to split a workload into parallel fragments, dispatch isolated sub-agents to perform the work, block execution until all sub-agents report back, and aggregate the returned outputs into a single consolidated result.
 
 ### Interactive execution
-In an interactive session, the orchestrator invokes `delegate_tasks_to_subagents`. The tool accepts an array of task definitions, each specifying a target buffer name and specific instructions (preset skill configurations are specified when spawning subagents via `execute_subagents` or `spawn_subagent`). Calling `delegate_tasks_to_subagents` blocks the orchestrator until every subagent completes its assigned task, returning a combined string containing the status and output of each worker.
+In an interactive session, the orchestrator invokes `delegate_tasks_to_subagents`. The tool accepts an array of task definitions, each specifying a target buffer name and specific instructions (preset skill configurations are specified when spawning sub-agents via `execute_subagents` or `spawn_subagent`). Calling `delegate_tasks_to_subagents` blocks the orchestrator until every sub-agent completes its assigned task, returning a combined string containing the status and output of each worker.
 
 ```lisp
 (delegate_tasks_to_subagents
@@ -17,7 +17,18 @@ In an interactive session, the orchestrator invokes `delegate_tasks_to_subagents
 ```
 
 ### Programmatic execution
-Programmatically, the orchestrator leverages `macher-agent-execute-parallel`. This function accepts a list of task property lists and a final callback closure. Instead of using a completion vector and counter box, tasks are managed via the Pub/Sub Event Bus architecture (`macher-agent-workspace-event-bus`). For each task, `macher-agent-execute-parallel` emits a `SEND_MESSAGE` event payload containing instructions and metadata while tracking task IDs in `macher-agent--task-registry`. As workers complete, `ARTIFACT_UPDATE` event payloads containing status and data are published back to the event bus and pushed to the parent agent's `macher-agent--inbox`. The orchestrator uses `macher-agent-a2a-await-tasks` to poll the inbox for matching `ARTIFACT_UPDATE` payloads across all generated task IDs until complete, at which point `final-callback` is executed with the full list of aggregated task outputs.
+Programmatically, the orchestrator leverages `macher-agent-execute-parallel` or `macher-agent-a2a-dispatch`. Tasks are dispatched using a point-to-point Agent-to-Agent (A2A) reducer pipeline (`macher-agent-a2a-pipeline-functions`). The legacy global event bus (`macher-agent-workspace-event-bus`) and event emitter (`macher-agent-emit`) have been completely removed in favour of direct callback closures.
+
+Each task payload passes through the following pipeline steps:
+1. `macher-agent-a2a-pipe--spawn-buffer`: Spawns the child sub-agent buffer and clones the parent Virtual File System context.
+2. `macher-agent-a2a-pipe--insert-instructions`: Inserts task instructions into the child buffer.
+3. `macher-agent-a2a-pipe--append-ptc-directive`: Appends Programmatic Tool Calling (PTC) prompt hints to `:hidden-directives` when PTC primitives are active.
+4. `macher-agent-a2a-pipe--set-boot-directive`: Injects the initial request boot directive (`boot-directive`) into `:hidden-directives` if no prior response exists in the child buffer (verifying that the `gptel` `response` text property is absent).
+5. `macher-agent-a2a-pipe--set-hidden-directive`: Accumulates all entries in `:hidden-directives`, joins them with double newlines (`\n\n`), and sets the buffer-local variable `macher-agent--hidden-subagent-directive`.
+6. `macher-agent-a2a-pipe--bind-closure`: Binds a point-to-point lexical callback closure (`macher-agent--a2a-callback`) directly to the child buffer.
+7. `macher-agent-a2a-pipe--transmit`: Transmits the request via `gptel-send`.
+
+Directive instructions for task completion are embedded directly within the tool description of `submit_task_result` ("CRITICAL DIRECTIVE: You MUST use the `submit_task_result` tool...") rather than being hardcoded inside the pipeline functions. When a sub-agent completes its assigned work by calling `submit_task_result`, the bound `macher-agent--a2a-callback` executes directly, returning results to the orchestrator.
 
 ```elisp
 (macher-agent-execute-parallel
@@ -73,10 +84,10 @@ At the Emacs Lisp level, background tasks are initiated by passing a task specif
 ## Hub-and-spoke (hierarchical delegation)
 
 ### Problem statement
-When facing extensive multi-layered tasks, delegating all subtasks directly from a single root orchestrator causes prompt context window degradation. The hub-and-spoke pattern builds a hierarchical tree of agents. A top-level root agent delegates broad domain responsibilities to intermediate manager subagents, which in turn delegate focused tasks to downstream leaf workers. Work is encapsulated within lower tiers, keeping the root context clean.
+When facing extensive multi-layered tasks, delegating all subtasks directly from a single root orchestrator causes prompt context window degradation. The hub-and-spoke pattern builds a hierarchical tree of agents. A top-level root agent delegates broad domain responsibilities to intermediate manager sub-agents, which in turn delegate focused tasks to downstream leaf workers. Work is encapsulated within lower tiers, keeping the root context clean.
 
 ### Interactive execution
-An orchestrator creates intermediate manager subagents using `spawn_subagent`. Once created, each manager agent receives instructions to orchestrate its own child workers by calling `delegate_tasks_to_subagents`. Each manager aggregates outputs from its workers and submits a concise summary back to the root level.
+An orchestrator creates intermediate manager sub-agents using `spawn_subagent`. Once created, each manager agent receives instructions to orchestrate its own child workers by calling `delegate_tasks_to_subagents`. Each manager aggregates outputs from its workers and submits a concise summary back to the root level.
 
 ```lisp
 ;; Step 1: Root orchestrator spawns area managers
@@ -105,10 +116,10 @@ Programmatically, hub-and-spoke hierarchies are constructed by nesting calls to 
 ## Parallel execution in waves (dependency graphs)
 
 ### Problem statement
-Complex workflows often consist of distinct stages where tasks in a subsequent wave depend strictly on virtual file system state or data produced during a prior wave. For example, code generation must finish before static analysis or test execution can begin. Staged pipeline execution enforces these dependencies across concurrent workers.
+Complex workflows often consist of distinct stages where tasks in a subsequent wave depend strictly on Virtual File System state or data produced during a prior wave. For example, code generation must finish before static analysis or test execution can begin. Staged pipeline execution enforces these dependencies across concurrent workers.
 
 ### Interactive execution
-Wave 1 subagents are dispatched using `execute_subagents` to perform initial code generation or refactoring tasks. Concurrently or immediately afterwards, Wave 2 subagents are spawned and call `wait_for_vfs_semaphore` with a targeted resource path. `wait_for_vfs_semaphore` emits an `ACQUIRE_LOCK` event payload over `macher-agent-workspace-event-bus` (tracked in `macher-agent--vfs-lock-table`). When the lock is granted, a `LOCK_GRANTED` payload is pushed to the agent's `macher-agent--inbox`. `macher-agent-a2a-await-lock` polls the inbox for this lock grant payload to unlock execution and proceed with Wave 2, rather than directly watching physical disk file creation or VFS disk mutations.
+Wave 1 sub-agents are dispatched using `execute_subagents` to perform initial code generation or refactoring tasks. Concurrently or immediately afterwards, Wave 2 sub-agents are spawned and call `wait_for_vfs_semaphore` with a targeted resource path. `wait_for_vfs_semaphore` registers a closure callback directly into `macher-agent--pending-callbacks` and invokes `macher-agent--vfs-a2a-callback` with an `ACQUIRE_LOCK` payload. The point-to-point callback listener tracks the resource lock in `macher-agent--vfs-lock-table` and directly executes the registered callback when the lock is acquired, resuming Wave 2 execution without relying on a central event bus.
 
 ```lisp
 ;; Wave 1: Dispatched to create the interface schema
@@ -116,7 +127,7 @@ Wave 1 subagents are dispatched using `execute_subagents` to perform initial cod
  :tasks [(:buffer_name "*schema-builder*"
           :instructions "Generate schema file at api/schema.json.")])
 
-;; Wave 2: Subagent waits for VFS file mutation before generating client code
+;; Wave 2: Sub-agent waits for VFS file mutation before generating client code
 (wait_for_vfs_semaphore :path "api/schema.json")
 ```
 
@@ -126,10 +137,10 @@ Wave 1 subagents are dispatched using `execute_subagents` to perform initial cod
 Generating high-precision artefacts often requires iterative evaluation and refinement. A single prompt may fail to satisfy complex constraints or style guidelines. The do-while feedback pattern pairs a producer agent with a read-only critic agent in a loop. The producer generates or updates an artefact, the critic evaluates the artefact against quality criteria, and feedback is supplied back to the producer until requirements are satisfied or maximum iterations are reached.
 
 ### Interactive execution
-The orchestrator uses `spawn_subagent` to initialise producer and critic subagent buffers. In each iteration, the orchestrator invokes `delegate_tasks_to_subagents` to send the current draft to the critic agent. If the critic identifies deficiencies, feedback is forwarded back to the producer agent in a follow-up delegation task. When quality standards are met, the producer submits the final output using `submit_task_result`.
+The orchestrator uses `spawn_subagent` to initialise producer and critic sub-agent buffers. In each iteration, the orchestrator invokes `delegate_tasks_to_subagents` to send the current draft to the critic agent. If the critic identifies deficiencies, feedback is forwarded back to the producer agent in a follow-up delegation task. When quality standards are met, the producer submits the final output using `submit_task_result`.
 
 ```lisp
-;; Step 1: Orchestrator delegates review task to critic subagent
+;; Step 1: Orchestrator delegates review task to critic sub-agent
 (delegate_tasks_to_subagents
  :tasks [(:buffer_name "*critic-agent*"
           :instructions "Review code draft in buffer *producer-agent* against strict coding standards.")])
@@ -148,7 +159,7 @@ Programmatically, a feedback loop is implemented using a recursive Emacs Lisp fu
      `(:buffer_name ,buffer-name
        :instructions ,(format "Refine draft iteration %d based on feedback." iteration))
      (lambda (result)
-       (if (string-match-p "APPROVED" (or result ""))
+       (if (string-match-p "APPROVED" (or (plist-get result :data) ""))
            (message "Refinement succeeded on iteration %d" iteration)
          (run-critic-refiner-loop buffer-name (1+ iteration) max-iterations))))))
 ```
@@ -159,10 +170,10 @@ Programmatically, a feedback loop is implemented using a recursive Emacs Lisp fu
 In decentralised agent architectures, independent workers need to coordinate and exchange data directly without routing every message back through a central orchestrator. Peer-to-peer communication reduces central prompt overhead and allows direct, autonomous collaboration across workers.
 
 ### Interactive execution
-Multiple subagents are spawned concurrently using `execute_subagents`. Rather than returning results directly to the orchestrator, workers write shared state, intermediate data, or signalling flags to workspace files using `write_file_in_workspace`. Peer agents coordinate access using `wait_for_vfs_semaphore`, which emits an `ACQUIRE_LOCK` event payload over `macher-agent-workspace-event-bus`. The event bus listener manages locks via `macher-agent--vfs-lock-table` and delivers a `LOCK_GRANTED` payload into the peer agent's `macher-agent--inbox`. Execution resumes automatically via `macher-agent-a2a-await-lock` when the lock payload is received, avoiding direct polling of physical disk or VFS state.
+Multiple sub-agents are spawned concurrently using `execute_subagents`. Rather than returning results directly to the orchestrator, workers write shared state, intermediate data, or signalling flags to workspace files using `write_file_in_workspace`. Peer agents coordinate access using `wait_for_vfs_semaphore`, which registers a closure callback into `macher-agent--pending-callbacks` and invokes `macher-agent--vfs-a2a-callback` with an `ACQUIRE_LOCK` payload. The point-to-point lock listener manages resource allocation in `macher-agent--vfs-lock-table` and executes the pending callback directly upon lock acquisition, enabling peer-to-peer coordination without a central event bus.
 
 ```lisp
-;; Peer worker 1 writes intermediate result to virtual file system
+;; Peer worker 1 writes intermediate result to Virtual File System
 (write_file_in_workspace
  :path "shared/data-spec.json"
  :content "{\"status\": \"ready\", \"payload\": [1, 2, 3]}")
@@ -174,10 +185,10 @@ Multiple subagents are spawned concurrently using `execute_subagents`. Rather th
 ## Context-preserving handoff (linear continuations)
 
 ### Problem statement
-When an agent performs long sequential tasks, its conversation buffer grows large, leading to context window saturation, increased token costs, and degraded instruction following. Context-preserving handoff transfers operational control to a fresh subagent buffer while terminating the exhausted buffer, preserving continuity without context decay.
+When an agent performs long sequential tasks, its conversation buffer grows large, leading to context window saturation, increased token costs, and degraded instruction following. Context-preserving handoff transfers operational control to a fresh sub-agent buffer while terminating the exhausted buffer, preserving continuity without context decay.
 
 ### Interactive execution
-An active agent nearing context saturation writes a summary of current progress, open items, and environment state to workspace files. The agent then calls `spawn_subagent` or `execute_subagents` to launch a new continuation subagent supplied with the summary file path. Finally, the departing agent executes `mark_self_for_reap` to mark its own buffer for automatic cleanup.
+An active agent nearing context saturation writes a summary of current progress, open items, and environment state to workspace files. The agent then calls `spawn_subagent` or `execute_subagents` to launch a new continuation sub-agent supplied with the summary file path. Finally, the departing agent executes `mark_self_for_reap` to mark its own buffer for automatic cleanup.
 
 ```lisp
 ;; Launch continuation worker with state context
@@ -188,7 +199,7 @@ An active agent nearing context saturation writes a summary of current progress,
 ```
 
 ### Programmatic execution
-Programmatically, context handoff is implemented by creating a new subagent buffer via `macher-agent-add-subagent`, setting the buffer-local variable `macher-agent--ready-to-reap` to `t` in the expiring buffer, and registering `macher-agent-post-response-reaper` in `gptel-post-response-functions` to clean up the buffer after the current response cycle completes.
+Programmatically, context handoff is implemented by creating a new sub-agent buffer via `macher-agent-add-subagent`, setting the buffer-local variable `macher-agent--ready-to-reap` to `t` in the expiring buffer, and registering `macher-agent-post-response-reaper` in `gptel-post-response-functions` to clean up the buffer after the current response cycle completes.
 
 ```elisp
 (defun perform-context-handoff (current-buf new-buf-name root context)
