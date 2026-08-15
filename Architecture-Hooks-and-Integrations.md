@@ -63,6 +63,30 @@ Terminal-based AI coding assistants such as Claude Code rely on slash commands (
 - **Status line display (`/statusline`)**:
   Terminal status bars displaying model configuration, token consumption, and background execution state map directly to the `gptel` UI header-line. The header-line renders real-time updates regarding active models, sub-agent status, and processing state at the top of the interaction window.
 
+## Package installation and buffer initialisation
+
+### Problem statement
+Operating autonomous agent harnesses across diverse Emacs buffers requires explicit separation between global framework hooks and buffer-local execution state. Relying on implicit global activation can introduce side effects in standard text buffers or fail to isolate tool scope across distinct workspaces.
+
+### Global installation and buffer-local minor mode
+The standard setup pattern for `macher-agent` separates global framework registration from buffer-local session management:
+
+1. **Global installation (`macher-agent-install`)**:
+   Invoking `(macher-agent-install)` installs global advices on `gptel` finite-state machine transitions (`gptel--fsm-transition`) and `macher` workspace hashing (`macher--workspace-hash`). It wraps `macher` tools with agent execution contexts and adds `macher-workspace-agent` to `macher-workspace-functions`.
+
+2. **Buffer-local activation (`macher-agent-mode`)**:
+   Activating `macher-agent-mode` buffer-locally initialises the workspace state, registers prompt transformation functions (`macher-agent-sync-prompt-transformer` and `macher-agent--transform-inject-context`), and binds tool scoping hooks (`macher-agent--enforce-tool-scope`).
+
+```elisp
+(use-package macher-agent
+  :after (gptel macher)
+  :hook (gptel-mode . macher-agent-mode)
+  :config
+  (macher-agent-install))
+```
+
+Attaching `macher-agent-mode` to `gptel-mode-hook` ensures that every interactive `gptel` conversation buffer is automatically configured for agent session management upon activation.
+
 ## Instrumenting the tool lifecycle hooks
 
 ### Problem statement

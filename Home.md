@@ -9,6 +9,13 @@ The Macher Agent Cookbook is a reference guide for multi-agent workflows, agenti
 - [Part 3: UI, UX, and lifecycle management](https://github.com/elij/macher-agent/wiki/UI-UX-and-Lifecycle-Management)
 - [Part 4: Architecture, hooks, and integrations](https://github.com/elij/macher-agent/wiki/Architecture-Hooks-and-Integrations)
 
+## Standard setup
+
+`macher-agent` operates through explicit global installation and buffer-local minor mode activation:
+
+- `(macher-agent-install)`: Runs globally to register `gptel` and `macher` advices, wrap tools, and configure workspace hooks.
+- `macher-agent-mode`: Enables session management, prompt transformers, and tool scopes buffer-locally, typically attached via `(add-hook 'gptel-mode-hook #'macher-agent-mode)`.
+
 ## Cookbook patterns
 
 ### Part 1: Orchestration and delegation patterns
@@ -32,12 +39,13 @@ The Macher Agent Cookbook is a reference guide for multi-agent workflows, agenti
 
 * Sub-agent window display hooks: Manages sub-agent interaction windows dynamically by binding custom Emacs display functions to dedicated window split configurations.
 * Child frame pop-up stacks: Renders non-intrusive, floating status pop-ups for active sub-agents using posframe overlay child frames stacked at screen boundaries.
-* Auto-resuming saved conversations: Restores gptel conversation modes automatically when opening saved markdown files containing model configuration local variables.
+* Auto-resuming saved conversations: Restores `gptel-mode` and `macher-agent-mode` conversation sessions automatically when opening saved markdown files containing model configuration local variables.
 * Real-time header-line tracking: Displays active LLM state, sub-agent execution status, and pending background tasks directly in the Emacs buffer header line.
 * Mid-flight thought injection: Queues steering instructions and manual guidance while an agent is executing background tasks, automatically inserting context into the next turn.
 
 ### Part 4: Architecture, hooks, and integrations
 
+* Standard setup and buffer initialisation: Configures the package through explicit global installation (`macher-agent-install`) and buffer-local minor mode activation (`macher-agent-mode`).
 * Point-to-point A2A architecture: Operates via a reducer pipeline and point-to-point callback binding (`macher-agent--vfs-a2a-callback` and `macher-agent-a2a-dispatch`), replacing legacy event buses.
 * Refactored hidden directives pipeline: Accumulates hidden directives dynamically through pipeline steps, embedding directive text in tool descriptions and injecting boot directives on initial request.
 * Model-specific context character limits: Configures context clipping using a model-to-character limit alist (`macher-agent-max-context-chars`) resolved via `macher-agent--get-max-context-chars`.

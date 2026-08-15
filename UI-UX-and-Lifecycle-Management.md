@@ -116,16 +116,18 @@ The `ratex` package provides automated LaTeX preview rendering across markdown m
 ## Auto-resuming saved conversations
 
 ### Problem statement
-When saved chat transcripts or markdown interaction logs containing file-local variable declarations (for example `gptel-model`, `gptel-backend`, or system prompts) are reopened in a new Emacs session, Emacs initialises the buffer in standard Markdown mode without activating `gptel-mode`. Requiring manual mode activation to resume saved agent interactions creates friction during workflow restoration.
+When saved chat transcripts or markdown interaction logs containing file-local variable declarations (for example `gptel-model`, `gptel-backend`, or system prompts) are reopened in a new Emacs session, Emacs initialises the buffer in standard Markdown mode without activating `gptel-mode` and `macher-agent-mode`. Requiring manual mode activation to resume saved agent interactions creates friction during workflow restoration.
 
 ### Local variable hook implementation
-Attaching a switching function to `hack-local-variables-hook` evaluates buffer-local configurations after local variables are set. If a buffer-local `gptel-model` variable is detected, the function automatically enables `gptel-mode`, restoring conversation capabilities seamlessly.
+Attaching a switching function to `hack-local-variables-hook` evaluates buffer-local configurations after local variables are set. If a buffer-local `gptel-model` variable is detected, the function enables `gptel-mode` and ensures `macher-agent-mode` is activated buffer-locally. With `(macher-agent-install)` called globally, enabling `macher-agent-mode` restores session management, prompt transformers, and scoped tools.
 
 ```elisp
 (defun my/markdown-gptel-mode-switch ()
   "Switch mode if a gptel-model variable exists."
-    (when (local-variable-p 'gptel-model)
-      (gptel-mode)))
+  (when (local-variable-p 'gptel-model)
+    (gptel-mode 1)
+    (unless (bound-and-true-p macher-agent-mode)
+      (macher-agent-mode 1))))
 
 (add-hook 'hack-local-variables-hook #'my/markdown-gptel-mode-switch)
 ```
