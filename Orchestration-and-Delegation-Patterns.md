@@ -25,10 +25,10 @@ Each task payload passes through the following pipeline steps:
 3. `macher-agent-a2a-pipe--append-ptc-directive`: Appends Programmatic Tool Calling (PTC) prompt hints to `:hidden-directives` when PTC primitives are active.
 4. `macher-agent-a2a-pipe--set-boot-directive`: Injects the initial request boot directive (`boot-directive`) into `:hidden-directives` if no prior response exists in the child buffer (verifying that the `gptel` `response` text property is absent).
 5. `macher-agent-a2a-pipe--set-hidden-directive`: Accumulates all entries in `:hidden-directives`, joins them with double newlines (`\n\n`), and sets the buffer-local variable `macher-agent--hidden-subagent-directive`.
-6. `macher-agent-a2a-pipe--bind-closure`: Binds a point-to-point lexical callback closure (`macher-agent--a2a-callback`) directly to the child buffer.
+6. `macher-agent-a2a-pipe--bind-closure`: Registers a point-to-point lexical callback closure in `macher-agent--pending-callbacks`.
 7. `macher-agent-a2a-pipe--transmit`: Transmits the request via `gptel-send`.
 
-Directive instructions for task completion are embedded directly within the tool description of `submit_task_result` ("CRITICAL DIRECTIVE: You MUST use the `submit_task_result` tool...") rather than being hardcoded inside the pipeline functions. When a sub-agent completes its assigned work by calling `submit_task_result`, the bound `macher-agent--a2a-callback` executes directly, returning results to the orchestrator.
+Directive instructions for task completion are embedded directly within the tool description of `submit_task_result` ("CRITICAL DIRECTIVE: You MUST use the `submit_task_result` tool...") rather than being hardcoded inside the pipeline functions. When a sub-agent completes its assigned work by calling `submit_task_result`, the registered callback executes via `macher-agent-a2a-dispatch`, returning results to the orchestrator.
 
 ```elisp
 (macher-agent-execute-parallel

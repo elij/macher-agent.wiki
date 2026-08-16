@@ -154,7 +154,7 @@ OUTPUT is the result string returned by the tool."
 ### Point-to-point A2A architecture
 In earlier iterations of `macher-agent`, communication between sub-agents and orchestrators relied on a global event bus (`macher-agent-workspace-event-bus`) and event emitters (`macher-agent-emit`). Both `macher-agent-workspace-event-bus` and `macher-agent-emit` have been completely removed. Communication now uses direct point-to-point Agent-to-Agent (A2A) callback bindings via `macher-agent--vfs-a2a-callback` and `macher-agent-a2a-dispatch`.
 
-When a sub-agent is spawned, a lexical callback closure (`macher-agent--a2a-callback`) is bound directly to the sub-agent buffer. Virtual File System resource locks use `wait_for_vfs_semaphore`, which registers closure callbacks in `macher-agent--pending-callbacks` and invokes `macher-agent--vfs-a2a-callback` with an `ACQUIRE_LOCK` payload. Locks are tracked in `macher-agent--vfs-lock-table` and executed directly without event bus polling.
+When a sub-agent is spawned, a lexical callback closure is registered directly in `macher-agent--pending-callbacks`. Virtual File System resource locks use `wait_for_vfs_semaphore`, which registers closure callbacks in `macher-agent--pending-callbacks` and invokes `macher-agent--vfs-a2a-callback` with an `ACQUIRE_LOCK` payload. Locks are tracked in `macher-agent--vfs-lock-table` and executed directly without event bus polling.
 
 ### Refactored hidden directives pipeline
 Sub-agent initialisation and payload construction are handled by a chained reducer pipeline (`macher-agent-a2a-pipeline-functions`). Hidden directives are managed dynamically through a generic directive accumulator:
