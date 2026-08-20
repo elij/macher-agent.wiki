@@ -326,3 +326,9 @@ When user interfaces or interaction states are altered, recaps present structura
 +-------------------------------------------------+
 #+end_example
 ```
+## Bot Mode (Grok Bot pattern)
+
+<img alt="BotMode" src="https://github.com/user-attachments/assets/2d928ebc-8241-44e1-9212-07d30b283151" />
+
+TODO
+
