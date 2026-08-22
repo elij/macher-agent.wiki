@@ -207,17 +207,6 @@ Skills defined in `SKILL.md` files can declare a `boot-directive` property in th
 
 During transmission payload compilation, `macher-agent-pipe--append-boot-directive` inspects the target buffer to determine if the request is initial by checking whether any text property with key `gptel` and value `response` exists (using `(text-property-any (point-min) (point-max) 'gptel 'response)`). If absent, the boot directive is injected for that initial request only, preventing duplicate boot prompt overhead on subsequent turns.
 
-## Safe handlers for hallucinated tool calls
-
-### Problem statement
-Language models occasionally generate tool call responses referencing non-existent, hallucinated, or unrecognised tool names (for example, generating a tool call for `search_web` when only `search_in_workspace` is registered). Unhandled hallucinated tool calls cause execution handlers to fail with type errors or nil dereferences when attempting to access tool properties.
-
-### Phantom tool injection advice
-To ensure resilience against hallucinated tool calls, advice wrappers intercept tool execution:
-1. `gptel--handle-pre-tool`: Advised by `macher-agent--patch-hallucinated-tool-calls`. Intercepts incoming tool use calls in the active request state machine info property list. If a tool name is not found in the authorised `:tools` list, a phantom `gptel-tool` structure is dynamically constructed and prepended to `:tools`.
-2. `gptel--handle-tool-use`: Advised by `macher-agent--patch-hallucinated-tool-calls`. When the state machine executes tool calls, any phantom tool structure returns a safe error string (for example, `"Error: Tool 'hallucinated_name' is not available."`) back to the model without crashing the execution loop.
-3. `gptel--display-tool-results`: Advised by `macher-agent--patch-display-tool-results`. Inspects tool results lists prior to buffer rendering. If any entry contains an unrecognised tool specification, it matches the call against state machine `:tool-use` records and injects a phantom tool structure, guaranteeing that buffer rendering completes safely.
-
 ## Tool call caching and context pruning
 
 ### Problem statement
