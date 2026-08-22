@@ -1,12 +1,12 @@
 # Part 3: UI, UX, and lifecycle management
 
-## Sub-agent UI pop-ups (window hooks)
+## Subagent user interface pop-ups (window hooks)
 
 ### Problem statement
-When dispatching sub-agents or executing background operations, monitoring active worker processes without obscuring the primary buffer or cluttering window layouts requires flexible user interface hooks. Default Emacs window display logic may split windows unpredictably or pollute the workspace frame. Sub-agent window hooks allow users to control how sub-agent execution buffers are displayed and dismissed throughout their operational lifecycle.
+When dispatching subagents or executing background operations, monitoring active worker processes without obscuring the primary buffer or cluttering window layouts requires flexible user interface hooks. Default Emacs window display logic may split windows unpredictably or pollute the workspace frame. Subagent window hooks allow users to control how subagent execution buffers are displayed and dismissed throughout their operational lifecycle.
 
 ### Option A: Bottom window splits using display-buffer-below-selected
-The `display-buffer-below-selected` approach presents sub-agent buffers in a dedicated horizontal window split beneath the active buffer. Setting fixed height constraints ensures agent progress remains visible without disrupting primary workspace navigation. Once the sub-agent concludes execution, the corresponding window is removed automatically.
+The `display-buffer-below-selected` approach presents subagent buffers in a dedicated horizontal window split beneath the active buffer. Setting fixed height constraints ensures agent progress remains visible without disrupting primary workspace navigation. Once the subagent concludes execution, the corresponding window is removed automatically:
 
 ```elisp
 (defun my-macher-show-agent-window (buf)
@@ -29,7 +29,7 @@ The `display-buffer-below-selected` approach presents sub-agent buffers in a ded
 ```
 
 ### Option B: Posframe overlay using posframe-show
-The posframe approach displays floating child frames in the bottom-left corner of the parent frame via `posframe-show`. Multiple concurrent sub-agent pop-ups are stacked vertically by maintaining a counter and calculating positional offsets based on window dimensions and mode-line height. This provides a non-intrusive floating overlay that leaves buffer window configurations untouched.
+The posframe approach displays floating child frames in the bottom-left corner of the parent frame through `posframe-show`. Multiple concurrent subagent pop-ups are stacked vertically by maintaining a counter and calculating positional offsets based on window dimensions and mode-line height. This provides a non-intrusive floating overlay that leaves buffer window configurations untouched:
 
 ```elisp
 (require 'cl-lib)
@@ -93,7 +93,7 @@ Language models frequently generate mathematical formulas and equations formatte
 <p align="center" width="100%"><img alt="ratex.el" src="https://github.com/user-attachments/assets/be9c0bb8-85f0-4935-b3ea-db58434155c9" /></p>
 
 ### Package setup and post-response rendering
-The `ratex` package provides automated LaTeX preview rendering across markdown modes. Registering a post-response hook with `gptel-post-response-functions` ensures `ratex-refresh-previews` executes as soon as a streaming response completes, rendering mathematical formulas directly within `gptel-mode` interaction buffers.
+The `ratex` package provides automated LaTeX preview rendering across markdown modes. Registering a post-response hook with `gptel-post-response-functions` ensures `ratex-refresh-previews` executes as soon as a streaming response completes, rendering mathematical formulas directly within `gptel-mode` interaction buffers:
 
 ```elisp
 (use-package ratex
@@ -119,7 +119,7 @@ The `ratex` package provides automated LaTeX preview rendering across markdown m
 When saved chat transcripts or markdown interaction logs containing file-local variable declarations (for example `gptel-model`, `gptel-backend`, or system prompts) are reopened in a new Emacs session, Emacs initialises the buffer in standard Markdown mode without activating `gptel-mode` and `macher-agent-mode`. Requiring manual mode activation to resume saved agent interactions creates friction during workflow restoration.
 
 ### Local variable hook implementation
-Attaching a switching function to `hack-local-variables-hook` evaluates buffer-local configurations after local variables are set. If a buffer-local `gptel-model` variable is detected, the function enables `gptel-mode` and ensures `macher-agent-mode` is activated buffer-locally. With `(macher-agent-install)` called globally, enabling `macher-agent-mode` restores session management, prompt transformers, and scoped tools.
+Attaching a switching function to `hack-local-variables-hook` evaluates buffer-local configurations after local variables are set. If a buffer-local `gptel-model` variable is detected, the function enables `gptel-mode` and ensures `macher-agent-mode` is activated buffer-locally. With `(macher-agent-install)` called globally, enabling `macher-agent-mode` restores session management, prompt transformers, and scoped tools:
 
 ```elisp
 (defun my/markdown-gptel-mode-switch ()
@@ -135,12 +135,12 @@ Attaching a switching function to `hack-local-variables-hook` evaluates buffer-l
 ## Interactive thought injection (/btw steering)
 
 ### Problem statement
-During long-running multi-tool executions or sub-agent tasks, an agent may adopt a suboptimal strategy or require updated instructions before completing its active turn. Waiting for the agent to finish all remaining tool invocations before delivering guidance consumes context space and slows iteration.
+During long-running multi-tool executions or subagent tasks, an agent may adopt a suboptimal strategy or require updated instructions before completing its active turn. Waiting for the agent to finish all remaining tool invocations before delivering guidance consumes context space and slows iteration.
 
 ### Steering mechanism and execution queue
-The command `M-x macher-agent-inject-thought` (accessible via the `/btw` command) allows interactive instruction injection while the agent executes in the background. When invoked, it prompts the user for a directive string and queues it using `macher-agent-add-pending-instruction` formatted as a user override.
+The command `M-x macher-agent-inject-thought` (accessible through the `/btw` command) allows interactive instruction injection while the agent executes in the background. When invoked, it prompts the user for a directive string and queues it using `macher-agent-add-pending-instruction` formatted as a user override.
 
-Upon concluding its current tool invocation, the runtime checks the pending instruction queue and injects queued user overrides directly into system directives prior to processing subsequent model evaluation turns via `macher-agent--format-directives`, providing immediate steering without interrupting process state.
+Upon concluding its current tool invocation, the runtime checks the pending instruction queue and injects queued user overrides directly into system directives prior to processing subsequent model evaluation turns through `macher-agent-pipe--drain-thought-queue`, providing immediate steering without interrupting process state.
 
 ## Context rewinding and branching (/rewind)
 
