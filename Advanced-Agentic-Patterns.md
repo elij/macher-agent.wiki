@@ -127,12 +127,12 @@ spawn subagents, and handle complex asynchronous workflows in a single step."
 and permitted tool primitives."))
   :command-fn
   (lambda (payload context _root callback)
-    (if-let*
-        ((script (plist-get payload :script)))
-        (macher-agent-execute-ptc-script
-         script context
-         (lambda (res) (funcall callback res))
-         (lambda (err) (funcall callback err)))
+    (if-let* ((script (plist-get payload :script)))
+        (condition-case err
+            (let ((res (macher-agent-sandbox-run script nil)))
+              (funcall callback res))
+          (error
+           (funcall callback (list :status 'error :error (error-message-string err)))))
       (error "No script provided for PTC execution"))))
 ```
 

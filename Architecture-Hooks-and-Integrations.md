@@ -228,7 +228,7 @@ When an agent loops through repetitive tasks, historical turns often accumulate 
 
 To protect against context overflow crashes when reading large files or running high-output shell commands, `macher-agent-max-context-chars` establishes model-specific character limits. The variable is structured as an association list mapping model symbols (or `nil` as a fallback) to integer character limits.
 
-The resolution helper `macher-agent--get-max-context-chars` determines the applicable character limit for the current model by inspecting `gptel-model`, resolving backend model aliases through `macher-agent-resolve-backend-and-model`, and looking up the matching entry in `macher-agent-max-context-chars`. If no explicit model entry matches, it falls back to the `nil` key value. Prior to network transmission, `macher-agent-memory-pipe--truncate-buffer` uses this resolved limit to truncate older intermediate tool outputs safely at turn boundaries.
+The resolution helper `macher-agent--get-max-context-chars` determines the applicable character limit for the current model by inspecting `gptel-model` and looking up the matching entry in `macher-agent-max-context-chars`. If no explicit model entry matches, it falls back to the `nil` key value. Prior to network transmission, `macher-agent-memory-pipe--truncate-buffer` uses this resolved limit to truncate older intermediate tool outputs safely at turn boundaries.
 
 ### Configuration example
 

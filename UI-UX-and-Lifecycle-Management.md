@@ -25,7 +25,6 @@ The `display-buffer-below-selected` approach presents subagent buffers in a dedi
       (delete-window win))))
 
 (setq macher-agent-display-subagent-fn #'my-macher-show-agent-window)
-(setq macher-agent-hide-subagent-fn #'my-macher-hide-agent-window)
 ```
 
 ### Option B: Posframe overlay using posframe-show
@@ -82,7 +81,6 @@ The posframe approach displays floating child frames in the bottom-left corner o
       (setq my-macher-popup-counter 0))))
 
 (setq macher-agent-display-subagent-fn #'my-macher-show-child-frame)
-(setq macher-agent-hide-subagent-fn #'my-macher-hide-child-frame)
 ```
 
 ## Inline LaTeX rendering (ratex.el)
