@@ -43,6 +43,27 @@ During interactive execution, the language model invokes `ptc_execution` with a 
 ```
 <p align="center" width="100%"><img alt="PTC-execution" src="https://github.com/user-attachments/assets/bac858ef-61e0-439f-87ee-9b950d30ebe3" /></p>
 
+### Detached interactive PTC
+
+For use cases that involve interacting with tools from elisp, a detached sandbox can be used interactively.
+
+```elisp
+(defun macher-agent-dispatch-delegation ()
+  "Dispatch the task delegation script and tear down the proxy root when finished."
+  (interactive)
+  (message "Delegation script dispatched to ephemeral background buffer...")
+  (macher-agent-execute-detached-ptc (:reap t
+                                      :presets '(macher-agent-plan)
+                                      :primitives '(spawn-subagent delegate-tasks-to-subagents))
+    (let* ((agent1 (spawn-subagent "agent1" '("macher-agent-worker")))
+           (agent2 (spawn-subagent "agent2" '("macher-agent-worker")))
+           (results (delegate-tasks-to-subagents
+                     (list
+                      (list :buffer_name agent1 :instructions "What is the capital of France?")
+                      (list :buffer_name agent2 :instructions "What is the capital of Spain?")))))
+      results)))
+```
+
 ## Recursive agent swarms
 
 ### Problem statement
