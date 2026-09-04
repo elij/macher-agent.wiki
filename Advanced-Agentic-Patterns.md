@@ -138,34 +138,26 @@ The Emacs Lisp evaluation tool executes code using `macher-agent-ptc-execution-t
 (setq macher-agent-ptc-execution-tool
       (gptel-make-tool
        :name "ptc_execution"
-       :description "Execute an Emacs Lisp orchestration script. Use this to orchestrate multiple tools, spawn subagents, and handle complex asynchronous workflows in a single step."
+       :description "Execute an Emacs Lisp orchestration script. Use this to orchestrate multiple tools, spawn sub-agents, and handle complex asynchronous workflows in a single step."
        :category "execution"
        :include nil
-       :args '((:name "script"
-                :type "string"
-                :description "The Emacs Lisp script to execute. Use standard let*, mapcar, dolist, and permitted tool primitives."))
+       :args '((:name "script" :type "string" :description "The Emacs Lisp script to execute. Use standard let*, mapcar, dolist, and permitted tool primitives."))
        :async t
-       :function (lambda (callback &rest tool-args)
-                   (let* ((fsm (macher-agent-get-active-fsm))
-                          (context (if fsm (macher-agent-gptel-context-from-fsm fsm) (bound-and-true-p macher-agent--persistent-context)))
-                          (payload (if (keywordp (car tool-args)) tool-args (car tool-args)))
-                          (script (plist-get payload :script))
-                          (native-fn (get 'macher-agent-ptc-execution-tool 'ptc-function)))
-                     (funcall native-fn script context callback)))))
+       :function (lambda (callback script)
+                   (funcall (get 'macher-agent-ptc-execution-tool 'ptc-function)
+                            script
+                            macher-agent--persistent-context
+                            callback))))
 
 (put 'macher-agent-ptc-execution-tool 'ptc-function
      (lambda (script context callback)
-       (if script
-           (let* ((target-buf (or (when (macher-agent-context-p context)
-                                    (macher-agent-context-origin-buffer context))
-                                  (current-buffer)))
-                  (active-prims '(spawn-subagent spawn_subagent delegate-tasks-to-subagents delegate_tasks_to_subagents execute-subagents execute_subagents)))
-             (macher-agent-execute-ptc-script
-              script context target-buf
-              (lambda (res) (funcall callback res))
-              (lambda (err) (funcall callback err))
-              active-prims))
-         (error "No script provided for PTC execution"))))
+       (macher-agent-execute-ptc-script
+        script
+        context
+        (current-buffer)
+        callback
+        callback
+        (plist-get (gptel-fsm-info (macher-agent-get-active-fsm)) :ptc-primitives))))
 ```
 
 ### External runtime evaluation tool (Deno example)
