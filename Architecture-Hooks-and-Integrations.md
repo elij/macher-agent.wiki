@@ -45,7 +45,7 @@ Terminal-based artificial intelligence coding assistants such as Claude Code rel
 | `/plan` | [macher-agent-skills](https://github.com/elij/macher-agent-skills) |
 | `/init` | [macher-agent-skills](https://github.com/elij/macher-agent-skills) |
 | `/btw` | `M-x macher-agent-inject-thought` |
-| `/rewind` | `M-x gptel-org-branching-context`, `M-x macher-agent-branch-chat`, `M-x diff-apply-hunk` (to already applied hunk) |
+| `/rewind` | `gptel-org-branching-context`, `M-x macher-agent-branch-chat`, `M-x diff-apply-hunk` (to already applied hunk) |
 | `/goal` | [macher-agent-skills](https://github.com/elij/macher-agent-skills) |
 | `/statusline` | gptel UI header-line |
 
@@ -58,7 +58,7 @@ Terminal-based artificial intelligence coding assistants such as Claude Code rel
   The `/btw` command allows users to submit supplementary context or guidance without interrupting an active agent execution loop. In Macher, this functionality is provided by `M-x macher-agent-inject-thought`. Invoking this interactive command prompts the user for input and queues it within a pending thought buffer through `macher-agent-add-pending-instruction`. When the agent completes its current tool execution, the queued thought is prepended to the next prompt turn through `macher-agent-pipe--drain-thought-queue`, steering agent behaviour dynamically.
 
 - **Context rewind and state reversion (`/rewind`)**:
-  Reverting conversation history or file modifications maps to three distinct Emacs mechanisms. Conversation history branching is handled through `M-x gptel-org-branching-context` or `M-x macher-agent-branch-chat`, creating parallel conversation trees without overwriting prior turns. For reversing workspace file edits, `M-x diff-apply-hunk` can be executed on reverse diff hunks to revert individual changes staged in the Virtual File System or written to disk.
+  Reverting conversation history or file modifications maps to three distinct Emacs mechanisms. Conversation history branching is handled through setting `gptel-org-branching-context` to non-nil or invoking `M-x macher-agent-branch-chat`, creating parallel conversation trees without overwriting prior turns. For reversing workspace file edits, `M-x diff-apply-hunk` can be executed on reverse diff hunks to revert individual changes staged in the Virtual File System or written to disk.
 
 - **Status line display (`/statusline`)**:
   Terminal status bars displaying model configuration, token consumption, and background execution state map directly to the `gptel` user interface header-line. The header-line renders real-time updates regarding active models, subagent status, and processing state at the top of the interaction window.
@@ -72,10 +72,10 @@ Operating autonomous agent harnesses across diverse Emacs buffers requires expli
 The standard setup pattern for `macher-agent` separates global framework registration from buffer-local session management:
 
 1. **Global installation (`macher-agent-install`)**:
-   Invoking `(macher-agent-install)` installs global advices on `gptel` finite-state machine transitions, wraps `macher` tools with persistent agent execution contexts, installs default pipeline steps for context resolution, sandboxing, memory, and transmission, and registers workspace lifecycle functions.
+   Invoking `(macher-agent-install)` initialises default pipeline steps and dynamic loaders across context resolution, sandboxing, zero-token memory, the Virtual File System, and transmission. It registers global hooks including `macher-agent--fsm-hijack-transform` in `gptel-prompt-transform-functions`, local variable state restoration in `hack-local-variables-hook`, pre-tool logging in `gptel-pre-tool-call-functions`, and `macher-agent--mutation-dispatcher` in `macher-agent-context-mutated-hook`.
 
 2. **Buffer-local activation (`macher-agent-mode`)**:
-   Activating `macher-agent-mode` buffer-locally initialises the workspace state, registers prompt transformation functions (`macher-agent-sync-prompt-transformer` and `macher-agent--transform-inject-context`), and binds tool scoping hooks (`macher-agent--enforce-tool-scope`).
+   Activating `macher-agent-mode` buffer-locally initialises the workspace session, wraps `macher` tools with persistent Virtual File System execution contexts, registers prompt transformation functions (`macher-agent-sync-prompt-transformer` and transformers in `macher-agent-prompt-transformers`, such as `macher-agent-transformer-deduplicate-tools`) in `gptel-prompt-transform-functions`, and binds tool scoping hooks (`macher-agent--enforce-tool-scope`) in `gptel-pre-tool-call-functions`.
 
 ```elisp
 (use-package macher-agent
@@ -125,63 +125,57 @@ Custom extensions register pipeline steps using `macher-agent-register-pipeline-
 ## Instrumenting the tool lifecycle hooks
 
 ### Problem statement
-Autonomous agent tools execute within complex file, buffer, and process environments. Without structured hooks into the execution lifecycle, monitoring tool activity, auditing permissions, capturing execution failures, or triggering side effects requires modifying core execution functions. Tool lifecycle hooks provide event-driven interception points across pre-execution validation, interactive permission approval, post-execution success handling, and post-execution error recovery.
+Autonomous agent tools and subagents execute within file, buffer, and process environments. Without structured hooks into the execution lifecycle, monitoring agent operations, persisting interaction memory, reacting to Virtual File System modifications, or flushing state upon task completion requires invasive modifications to core functions. Lifecycle hooks provide clean, event-driven interception points across tool validation, context mutations, and task completion.
 
 ### Lifecycle hook mapping matrix
 
-| Event type | gptel integration | Macher Virtual File System concept | Macher agent tool hook |
-| --- | --- | --- | --- |
-| **`SessionStart`** | `gptel-mode-hook` | `macher-init-session-hook` | N/A (Handled at workspace initialisation) |
-| **`UserPromptSubmit`** | `gptel-pre-response-functions` | `macher-before-send-hook` | N/A (Handled at request dispatch) |
-| **`PreToolUse`** | Intercept through tool wrapper | `macher-pre-execute-tool-hook` | **`macher-agent-pre-tool-use-hook`** |
-| **`PermissionRequest`** | Interactive custom wrappers | `macher-diff-review-hook` | **`macher-agent-permission-request-hook`** |
-| **`PostToolUse`** | Callback return structure | `macher-post-execute-tool-hook` | **`macher-agent-post-tool-use-hook`** |
-| **`PostToolUseFailure`** | Callback error handling | `macher-error-recovery-hook` | **`macher-agent-post-tool-use-failure-hook`** |
-| **`Stop` / `SubagentStop`** | `gptel-post-response-functions` | `macher-post-response-hook` | **`macher-agent-task-flush-hook`** |
+| Event type | gptel integration | Macher agent integration |
+| --- | --- | --- |
+| **`SessionStart`** | `gptel-mode-hook` | Workspace initialisation |
+| **`UserPromptSubmit`** | `gptel-prompt-transform-functions` | Prompt transformers (`macher-agent-sync-prompt-transformer`) |
+| **`PreToolUse`** | `gptel-pre-tool-call-functions` | Scope enforcement (`macher-agent--enforce-tool-scope`) |
+| **`Stop` / `SubagentStop`** | `gptel-post-response-functions` | Flush execution (`macher-agent-task-flush-hook`) |
+| **`ContextMutation`** | N/A | `macher-agent-context-mutated-hook` |
+| **`VFSFlush`** | N/A | `macher-agent-vfs-flush-hook` |
 
 ### Lifecycle hook implementation examples
 
-The following Emacs Lisp code examples demonstrate how to instrument tool execution using `macher-agent-permission-request-hook` and `macher-agent-post-tool-use-hook`.
+The following Emacs Lisp code examples demonstrate how to instrument agent sessions using active lifecycle hooks: `macher-agent-task-flush-hook` and `macher-agent-context-mutated-hook`.
 
-#### Interactive permission approval hook
+#### Task flush hook
 
-The `macher-agent-permission-request-hook` runs before a tool is executed. Hook functions receive the tool symbol (`TOOL-NAME`) and argument property list (`PAYLOAD`). Returning `nil` aborts execution and reports a permission failure, whereas returning a non-nil value allows execution to proceed:
+The `macher-agent-task-flush-hook` runs when a task completes and context data is flushed. Hook functions receive the active context object (`CONTEXT`):
 
 ```elisp
-(defun my-macher-permission-gate-hook (tool-name payload)
-  "Prompt user for confirmation when executing sensitive workspace tools.
-TOOL-NAME is the symbol of the tool being executed.
-PAYLOAD is a plist containing the arguments passed to the tool.
-Returns non-nil to permit execution, or nil to deny."
-  (if (memq tool-name '(delete_file_in_workspace write_file_in_workspace))
-      (let ((path (plist-get payload :path)))
-        (y-or-n-p (format "Allow agent to execute '%s' on file '%s'? "
-                          tool-name path)))
-    t))
+(defun my-macher-task-flush-logger (context)
+  "Log task flush events and persist completion metadata for CONTEXT."
+  (let ((root (and context (macher-agent-context-project-root context)))
+        (audit-buf (get-buffer-create "*macher-audit-log*")))
+    (with-current-buffer audit-buf
+      (goto-char (point-max))
+      (insert (format "[%s] TASK FLUSH: workspace '%s'\n"
+                      (format-time-string "%Y-%m-%d %H:%M:%S")
+                      root)))))
 
-(add-hook 'macher-agent-permission-request-hook #'my-macher-permission-gate-hook)
+(add-hook 'macher-agent-task-flush-hook #'my-macher-task-flush-logger)
 ```
 
-#### Post-execution audit logging hook
+#### Context mutation notification hook
 
-The `macher-agent-post-tool-use-hook` runs after a tool executes successfully. Hook functions receive the tool symbol (`TOOL-NAME`), argument property list (`PAYLOAD`), and the tool output string (`OUTPUT`):
+The `macher-agent-context-mutated-hook` runs whenever the Virtual File System context is modified. Hook functions receive the normalised file path or buffer name string (`NORM-PATH`):
 
 ```elisp
-(defun my-macher-audit-log-hook (tool-name payload output)
-  "Log successful tool executions to a dedicated audit buffer.
-TOOL-NAME is the symbol of the executed tool.
-PAYLOAD is a plist of tool arguments.
-OUTPUT is the result string returned by the tool."
+(defun my-macher-context-mutation-logger (norm-path)
+  "Log Virtual File System modifications to an audit buffer.
+NORM-PATH is the normalised path of the modified file or buffer."
   (let ((audit-buf (get-buffer-create "*macher-audit-log*")))
     (with-current-buffer audit-buf
       (goto-char (point-max))
-      (insert (format "[%s] TOOL: %s | ARGS: %s | RESULT LENGTH: %d chars\n"
+      (insert (format "[%s] VFS MUTATION: %s\n"
                       (format-time-string "%Y-%m-%d %H:%M:%S")
-                      tool-name
-                      payload
-                      (length output))))))
+                      norm-path)))))
 
-(add-hook 'macher-agent-post-tool-use-hook #'my-macher-audit-log-hook)
+(add-hook 'macher-agent-context-mutated-hook #'my-macher-context-mutation-logger)
 ```
 
 ## Point-to-point Agent-to-Agent architecture
@@ -189,7 +183,7 @@ OUTPUT is the result string returned by the tool."
 ### Direct callback routing
 Communication between subagents, specialist bots, and orchestrators uses direct point-to-point Agent-to-Agent (A2A) callback bindings through `macher-agent-a2a-dispatch`.
 
-When a subagent or task is dispatched, a lexical callback closure is registered directly in `macher-agent--pending-callbacks`. When an agent completes a task by invoking `submit_task_result`, the completion payload routes directly to the registered callback. Virtual File System resource locks use `wait_for_vfs_semaphore`, which registers closure callbacks in `macher-agent--pending-callbacks` and invokes `macher-agent--vfs-a2a-callback` with an `ACQUIRE_LOCK` payload. Locks are tracked in `macher-agent--vfs-lock-table` and executed directly.
+When a subagent or task is dispatched, a lexical callback closure is registered directly in `macher-agent--pending-callbacks`. When an agent completes a task by invoking `submit_task_result`, the completion payload routes directly to the registered callback. Virtual File System change coordination uses `wait_for_vfs_semaphore`, which registers a change notification listener closure in `macher-agent--pending-callbacks` for the monitored path. When the monitored file or buffer is created or modified within the Virtual File System, the notification listener triggers and executes the registered callback with the updated resource content.
 
 ### Resident specialist bot coordination
 Persistent specialist bots run in named resident buffers. When a resident bot completes its current processing cycle, it suspends execution by calling `wait_for_message`, which registers its buffer name in `macher-agent--pending-callbacks`. Other agents dispatch instructions to the bot using `send_message`. The A2A pipeline step `macher-agent-a2a-pipe--route-instructions` detects the waiting callback, wakes the suspended bot with the message payload, and executes the turn without tearing down or reaping the specialist buffer.
@@ -251,31 +245,38 @@ Evaluations can be run interactively in a buffer, or headlessly in pipelines usi
 Using a language model to score the output of another model based on an evaluation rubric:
 
 ```elisp
-(defun macher-evals-run-metric-evaluator (dataset rubric)
+(defun macher-evals-run-metric-evaluator (dataset rubric callback)
   "Run language model as a judge metric across a dataset in parallel."
-  (let ((tasks (cl-loop for item in dataset
-                        for idx from 1
-                        collect `(:buffer_name ,(format "*eval-worker-%d*" idx)
-                                  :instructions ,(format "Score this output out of 10 based on the rubric. 
-                                                          Rubric: %s
-                                                          Output: %s
-                                                          Reply ONLY with the integer score." 
-                                                         rubric (plist-get item :output))
-                                  :presets ("eval-judge") ; A SKILL.md defining the judge persona
-                                  :suppress_patch t))))
-    
-    (macher-agent-execute-parallel tasks
-      (lambda (scores)
-        (let* ((int-scores (mapcar (lambda (s)
-                                     (string-to-number (plist-get s :data)))
-                                   scores))
-               (avg (/ (apply #'+ int-scores) (float (length int-scores)))))
-          (message "Evaluation Run Complete! Average Score: %.2f / 10" avg)
-          avg)))))
+  (let ((payloads
+         (cl-loop for item in dataset
+                  for idx from 1
+                  collect (macher-agent-make-a2a-payload
+                           :type 'SEND_MESSAGE
+                           :task-id (format "eval-task-%d" idx)
+                           :payload (list :instructions
+                                          (format "Score this output out of 10 based on the rubric.\nRubric: %s\nOutput: %s\nReply ONLY with the integer score."
+                                                  rubric (plist-get item :output)))
+                           :metadata (list :buffer_name (format "*eval-worker-%d*" idx)
+                                           :presets '("eval-judge")
+                                           :suppress-patch t
+                                           :background t)))))
+    (macher-agent-a2a-dispatch
+     payloads
+     (lambda (scores)
+       (let* ((int-scores (mapcar (lambda (s)
+                                    (string-to-number (or (plist-get s :payload)
+                                                          (plist-get s :message)
+                                                          "0")))
+                                  scores))
+              (avg (/ (apply #'+ int-scores) (float (length int-scores)))))
+         (message "Evaluation run complete. Average score: %.2f / 10" avg)
+         (when (functionp callback)
+           (funcall callback avg)))))))
 
 ;; Example usage:
 (macher-evals-run-metric-evaluator 
  '((:output "The server crashed because of a null pointer.")
    (:output "I do not know why it crashed."))
- "Must be technically accurate, concise, and helpful.")
+ "Must be technically accurate, concise, and helpful."
+ (lambda (avg) (message "Result: %f" avg)))
 ```

@@ -5,7 +5,7 @@
 ### Problem statement
 When dispatching subagents or executing background operations, monitoring active worker processes without obscuring the primary buffer or cluttering window layouts requires flexible user interface hooks. Default Emacs window display logic may split windows unpredictably or pollute the workspace frame. Subagent window hooks allow users to control how subagent execution buffers are displayed and dismissed throughout their operational lifecycle.
 
-### Option A: Bottom window splits using display-buffer-below-selected
+### Option A: bottom window splits using display-buffer-below-selected
 The `display-buffer-below-selected` approach presents subagent buffers in a dedicated horizontal window split beneath the active buffer. Setting fixed height constraints ensures agent progress remains visible without disrupting primary workspace navigation. Once the subagent concludes execution, the corresponding window is removed automatically:
 
 ```elisp
@@ -27,7 +27,7 @@ The `display-buffer-below-selected` approach presents subagent buffers in a dedi
 (setq macher-agent-display-subagent-fn #'my-macher-show-agent-window)
 ```
 
-### Option B: Posframe overlay using posframe-show
+### Option B: posframe overlay using posframe-show
 The posframe approach displays floating child frames in the bottom-left corner of the parent frame through `posframe-show`. Multiple concurrent subagent pop-ups are stacked vertically by maintaining a counter and calculating positional offsets based on window dimensions and mode-line height. This provides a non-intrusive floating overlay that leaves buffer window configurations untouched:
 
 ```elisp
@@ -146,6 +146,6 @@ Upon concluding its current tool invocation, the runtime checks the pending inst
 When testing alternative design choices or recovering from ineffective multi-step tool calls, continuing a linear conversation thread within a contaminated context degrades model performance. Context rewinding and branching allow users to branch the chat session into isolated buffers or revert context to previous checkpoints.
 
 ### Context branching and rewind management
-The command `M-x macher-agent-branch-chat` creates a cloned chat buffer inheriting the full conversation transcript, active backend (`gptel-backend`), active model (`gptel-model`), system prompt (`gptel-system-prompt`), and agent skill configuration (`macher-agent--active-skill-sym`). The new branch records its parent buffer in `macher-agent-parent-buffer`, allowing independent exploration without affecting the original thread.
+The command `M-x macher-agent-branch-chat` creates a cloned chat buffer inheriting the full conversation transcript, active backend (`gptel-backend`), active model (`gptel-model`), system prompt (`gptel-system-prompt`), and agent skill configuration (`macher-agent--active-skill-sym`), allowing independent exploration without affecting the original thread.
 
-In Org mode environments, `M-x gptel-org-branching-context` allows rewinding context back to specific section headings, truncating subsequent turns while preserving prior context state. Combined with patch management tools such as `M-x diff-apply-hunk`, users can revert applied workspace changes alongside chat state resets.
+In Org mode environments, configuring `gptel-org-branching-context` to non-nil allows rewinding context back to specific section headings, truncating subsequent turns while preserving prior context state. Combined with patch management tools such as `M-x diff-apply-hunk`, users can revert applied workspace changes alongside chat state resets.

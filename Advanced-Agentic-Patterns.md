@@ -135,59 +135,67 @@ Language models frequently introduce subtle arithmetic errors or hallucinate res
 The Emacs Lisp evaluation tool executes code using `macher-agent-ptc-execution-tool`, capturing output or errors. The `ptc_execution` tool is the standard tool for PAL and is bundled directly with `macher-agent`:
 
 ```elisp
-(macher-agent-make-tool
-    macher-agent-ptc-execution-tool
-    "Execute an Emacs Lisp orchestration script. Use this to orchestrate multiple tools, \
-spawn subagents, and handle complex asynchronous workflows in a single step."
-  :category "execution"
-  :args
-  '((
-     :name "script"
-     :type string
-     :description "The Emacs Lisp script to execute. Use standard let*, mapcar, dolist, \
-and permitted tool primitives."))
-  :command-fn
-  (lambda (payload context _root callback)
-    (if-let* ((script (plist-get payload :script)))
-        (condition-case err
-            (let ((res (macher-agent-sandbox-run script nil)))
-              (funcall callback res))
-          (error
-           (funcall callback (list :status 'error :error (error-message-string err)))))
-      (error "No script provided for PTC execution"))))
+(setq macher-agent-ptc-execution-tool
+      (gptel-make-tool
+       :name "ptc_execution"
+       :description "Execute an Emacs Lisp orchestration script. Use this to orchestrate multiple tools, spawn subagents, and handle complex asynchronous workflows in a single step."
+       :category "execution"
+       :include nil
+       :args '((:name "script"
+                :type "string"
+                :description "The Emacs Lisp script to execute. Use standard let*, mapcar, dolist, and permitted tool primitives."))
+       :async t
+       :function (lambda (callback &rest tool-args)
+                   (let* ((fsm (macher-agent-get-active-fsm))
+                          (context (if fsm (macher-agent-gptel-context-from-fsm fsm) (bound-and-true-p macher-agent--persistent-context)))
+                          (payload (if (keywordp (car tool-args)) tool-args (car tool-args)))
+                          (script (plist-get payload :script))
+                          (native-fn (get 'macher-agent-ptc-execution-tool 'ptc-function)))
+                     (funcall native-fn script context callback)))))
+
+(put 'macher-agent-ptc-execution-tool 'ptc-function
+     (lambda (script context callback)
+       (if script
+           (let* ((target-buf (or (when (macher-agent-context-p context)
+                                    (macher-agent-context-origin-buffer context))
+                                  (current-buffer)))
+                  (active-prims '(spawn-subagent spawn_subagent delegate-tasks-to-subagents delegate_tasks_to_subagents execute-subagents execute_subagents)))
+             (macher-agent-execute-ptc-script
+              script context target-buf
+              (lambda (res) (funcall callback res))
+              (lambda (err) (funcall callback err))
+              active-prims))
+         (error "No script provided for PTC execution"))))
 ```
 
 ### External runtime evaluation tool (Deno example)
 For JavaScript and TypeScript environments, custom tools can be registered to evaluate scripts through external runtimes. Note that `eval-deno` is an illustrative user extension example:
 
 ```elisp
-(macher-agent-make-tool
- macher-agent-eval-deno-tool
- "Evaluate JavaScript or TypeScript code to perform mathematical operations, string manipulation, or data generation."
- :category "execution"
- :args
- '((
-    :name "code"
-    :type string
-    :description "The JavaScript or TypeScript code to evaluate. Use console.log() to output the final result."))
+(setq macher-agent-eval-deno-tool
+      (gptel-make-tool
+       :name "eval_deno"
+       :description "Evaluate JavaScript or TypeScript code to perform mathematical operations, string manipulation, or data generation."
+       :category "execution"
+       :args '((:name "code"
+                :type "string"
+                :description "The JavaScript or TypeScript code to evaluate. Use console.log() to output the final result."))
+       :async t
+       :function (macher-agent-with-presentation-context (code)
+                   (let* ((native-fn (get 'macher-agent-eval-deno-tool 'ptc-function))
+                          (res (funcall native-fn code context)))
+                     (format "EVALUATION RESULT:\n%s" res)))))
 
- :command-fn
- (lambda (payload _context _root)
-   (let* ((code (plist-get payload :code))
-          (temp-file (make-temp-file "macher-eval-" nil ".ts")))
-
-     (with-temp-file temp-file
-       (insert code))
-
-     (unwind-protect
-         (with-temp-buffer
-           (call-process "deno" nil t nil "run" temp-file)
-           (string-trim (buffer-string)))
-       (delete-file temp-file))))
-
- :success-fn
- (lambda (result _payload)
-   (format "EVALUATION RESULT:\n%s" result)))
+(put 'macher-agent-eval-deno-tool 'ptc-function
+     (lambda (code _context)
+       (let ((temp-file (make-temp-file "macher-eval-" nil ".ts")))
+         (with-temp-file temp-file
+           (insert code))
+         (unwind-protect
+             (with-temp-buffer
+               (call-process "deno" nil t nil "run" temp-file)
+               (string-trim (buffer-string)))
+           (delete-file temp-file)))))
 ```
 
 ### Usage explanation
@@ -226,7 +234,7 @@ You are a test subagent. Complete the task given to you and report back using th
 ## Graph-based workflows
 
 ### Problem statement
-Complex workflows frequently require state machines with conditional branching, node-based transitions, and cyclic execution paths that linear prompting structures cannot guarantee. Graph-based workflows implement state machine execution natively in Emacs Lisp. This engine enables multi-node agent pipelines to run synchronously, relying on the Programmatic Tool Calling (PTC) sandbox to handle asynchronous operations without locking the editor interface.
+Complex workflows frequently require state machines with conditional branching, node-based transitions, and cyclic execution paths that linear prompting structures cannot guarantee. Graph-based workflows implement state machine execution natively in Emacs Lisp. This engine enables multi-node agent pipelines to sequence discrete steps, dispatching agent-to-agent operations and awaiting completion cleanly.
 
 ### Complete graph engine implementation
 The core structure for defining and evaluating the state machine relies on a unified association list. The execution collapses into a straightforward loop that evaluates the current node and looks up the `:next` property to determine the routing destination:
@@ -244,7 +252,7 @@ The core structure for defining and evaluating the state machine relies on a uni
 ```
 
 ### Defining node functions
-Node functions accept a state property list, modify parameters, and return the updated state. Instead of relying on manual thread blocking, the node delegates execution to the PTC sandbox. The sandbox leverages a generator-based execution model to evaluate the request and automatically yields control back to the graph runner when the result is ready:
+Node functions accept a state property list, modify parameters, and return the updated state. When querying a language model, the node dispatches a message payload using `macher-agent-a2a-dispatch`, waits for response generation via process output polling, and extracts the resulting text:
 
 ```elisp
 (defun macher-agent-extract-last-response (buffer)
@@ -254,7 +262,7 @@ Node functions accept a state property list, modify parameters, and return the u
       (goto-char (point-max))
       (buffer-substring
        (or (previous-single-property-change (point-max) 'gptel)
-           (when (re-search-backward (concat "^" (regexp-quote gptel-prompt-prefix)) nil t)
+           (when (re-search-backward (concat "^" (regexp-quote (gptel-prompt-prefix-string))) nil t)
              (line-beginning-position 2))
            (point-min))
        (point-max)))))
@@ -269,15 +277,22 @@ Node functions accept a state property list, modify parameters, and return the u
   (let* ((instruction (plist-get state :instruction))
          (target-buffer (plist-get state :buffer_name))
          (response-text nil)
-         (done nil))
+         (done nil)
+         (task-id (format "graph-task-%04x" (random #xffff)))
+         (payload (macher-agent-make-a2a-payload
+                   :type 'SEND_MESSAGE
+                   :task-id task-id
+                   :payload (list :instructions instruction)
+                   :metadata (list :buffer_name target-buffer
+                                   :background t
+                                   :suppress-patch t))))
     
-    (macher-agent-execute-subagents-tool
-     (lambda (_buffer-names)
+    (macher-agent-a2a-dispatch
+     (list payload)
+     (lambda (_results)
        (when-let* ((buf (get-buffer target-buffer)))
          (setq response-text (macher-agent-extract-last-response buf)))
-       (setq done t))
-     `(:tasks [(:buffer_name ,target-buffer
-               :instructions ,instruction)]))
+       (setq done t)))
     
     (while (not done)
       (accept-process-output nil 0.1))
@@ -340,7 +355,7 @@ When user interfaces or interaction states are altered, recaps present structura
 +-------------------------------------------------+
 #+end_example
 ```
-## Bot Mode (Grok Bot pattern)
+## Bot mode (Grok bot pattern)
 
 <img alt="BotMode" src="https://github.com/user-attachments/assets/2d928ebc-8241-44e1-9212-07d30b283151" />
 
@@ -427,8 +442,8 @@ MODEL is the language model identifier string."
       (setq-local gptel-backend backend)
       (setq-local gptel-model model)
       ;; Mark buffer as persistent resident bot to prevent automatic teardown
-      (setq-local macher-agent--is-subagent t)
       (setq-local macher-agent--is-background t)
+      (setq-local macher-agent--is-ephemeral nil)
       (setq-local macher-agent--ready-to-reap nil))
     ;; The applied preset boot directive instructs the bot to invoke wait_for_message naturally
     buf))
@@ -436,16 +451,19 @@ MODEL is the language model identifier string."
 (defun macher-agent-dispatch-to-bot (target-bot message callback)
   "Dispatch a task MESSAGE to TARGET-BOT and handle response through CALLBACK."
   (let* ((task-id (format "bot-task-%04x" (random #xffff)))
-         (payload (list :type 'SEND_MESSAGE
-                        :task-id task-id
-                        :message (list :instructions message)
-                        :metadata (list :buffer_name target-bot
-                                        :background t
-                                        :suppress-patch t))))
-    ;; Register completion callback handler
-    (puthash task-id callback macher-agent--pending-callbacks)
+         (payload (macher-agent-make-a2a-payload
+                   :type 'SEND_MESSAGE
+                   :task-id task-id
+                   :payload (list :instructions message)
+                   :metadata (list :buffer_name target-bot
+                                   :background t
+                                   :suppress-patch t))))
     ;; Transmit payload through the agent-to-agent dispatch pipeline
-    (macher-agent-a2a-dispatch (list payload) nil)))
+    (macher-agent-a2a-dispatch
+     (list payload)
+     (lambda (results)
+       (when (functionp callback)
+         (funcall callback (aref results 0)))))))
 
 ;; Initialise resident specialist bots with custom configurations
 (macher-agent-init-resident-bot
@@ -466,6 +484,6 @@ MODEL is the language model identifier string."
  "Draft table definitions for user session storage."
  (lambda (result)
    (message "Database architect completed task: %s"
-            (plist-get result :data))))
+            (plist-get result :payload))))
 ```
 

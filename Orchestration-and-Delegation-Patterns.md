@@ -6,18 +6,20 @@
 Complex engineering operations often require performing multiple independent tasks concurrently, such as auditing multiple source files, running parallel test suites, or generating distinct sub-components. In a single-threaded agent context, executing these tasks sequentially consumes excessive context space and slows overall execution. The fork-join pattern allows a primary orchestrator agent to split a workload into parallel fragments, dispatch isolated subagents to perform the work, block execution until all subagents report back, and aggregate the returned outputs into a single consolidated result.
 
 ### Interactive execution
-In an interactive session, the orchestrator invokes `delegate_tasks_to_subagents`. The tool accepts an array of task definitions, each specifying a target buffer name and specific instructions (preset skill configurations are specified when spawning subagents through `execute_subagents` or `spawn_subagent`). Calling `delegate_tasks_to_subagents` blocks the orchestrator until every subagent completes its assigned task, returning a combined string containing the status and output of each worker.
+In an interactive session, the orchestrator invokes `delegate_tasks_to_subagents`. The tool accepts an array of task definitions, each specifying a target buffer name, specific instructions, and optional skill presets through `:presets` per task. Calling `delegate_tasks_to_subagents` blocks the orchestrator until every subagent completes its assigned task, returning a combined string containing the status and output of each worker.
 
 ```lisp
 (delegate_tasks_to_subagents
  :tasks [(:buffer_name "*subagent-audit-auth*"
-          :instructions "Analyse security implementation in auth.el.")
+          :instructions "Analyse security implementation in auth.el."
+          :presets ["elisp-reviewer"])
          (:buffer_name "*subagent-audit-db*"
-          :instructions "Analyse query performance in database.el.")])
+          :instructions "Analyse query performance in database.el."
+          :presets ["elisp-reviewer"])])
 ```
 
 ### Programmatic execution
-Programmatically, the orchestrator leverages `macher-agent-execute-parallel` or `macher-agent-a2a-dispatch`. Tasks are dispatched using a point-to-point Agent-to-Agent (A2A) reducer pipeline (`macher-agent-a2a-pipeline-functions`). Direct lexical callback closures handle result routing.
+Programmatically, the orchestrator leverages `macher-agent-a2a-dispatch`. Tasks are dispatched using a point-to-point Agent-to-Agent (A2A) reducer pipeline (`macher-agent-a2a-pipeline-functions`). Direct lexical callback closures handle result routing.
 
 Each task payload passes through the following pipeline steps:
 1. `macher-agent-a2a-pipe--validate-routing`: Validates message routing paths, normalises target buffer names, and prevents circular routing loops.
@@ -30,11 +32,21 @@ Each task payload passes through the following pipeline steps:
 Directive instructions for task completion are embedded directly within the tool description of `submit_task_result` rather than being hardcoded inside the pipeline functions. When a subagent completes its assigned work by calling `submit_task_result`, the registered callback executes through `macher-agent-a2a-dispatch`, returning results to the orchestrator.
 
 ```elisp
-(macher-agent-execute-parallel
- '((:buffer_name "*task-1*" :instructions "Process section 1")
-   (:buffer_name "*task-2*" :instructions "Process section 2"))
- (lambda (results)
-   (message "All parallel tasks completed: %s" results)))
+(let ((payloads
+       (list (macher-agent-make-a2a-payload
+              :type 'SEND_MESSAGE
+              :task-id "task-1"
+              :payload (list :instructions "Process section 1")
+              :metadata (list :buffer_name "*task-1*" :suppress-patch t))
+             (macher-agent-make-a2a-payload
+              :type 'SEND_MESSAGE
+              :task-id "task-2"
+              :payload (list :instructions "Process section 2")
+              :metadata (list :buffer_name "*task-2*" :suppress-patch t)))))
+  (macher-agent-a2a-dispatch
+   payloads
+   (lambda (results)
+     (message "All parallel tasks completed: %s" results))))
 ```
 
 ### Parallel execution workflow
@@ -130,8 +142,8 @@ Programmatically, resident specialist bots are created and managed using Emacs L
   (let ((buf (macher-agent-add-subagent name (list preset) (current-buffer))))
     (with-current-buffer buf
       ;; Mark as persistent resident buffer (prevent auto-reaping)
-      (setq-local macher-agent--is-subagent t)
       (setq-local macher-agent--is-background t)
+      (setq-local macher-agent--is-ephemeral nil)
       (setq-local macher-agent--ready-to-reap nil))
     buf))
 
@@ -139,16 +151,21 @@ Programmatically, resident specialist bots are created and managed using Emacs L
 (defun my-send-task-to-specialist (specialist-buf-name instructions callback)
   "Dispatch INSTRUCTIONS to SPECIALIST-BUF-NAME and invoke CALLBACK with the result."
   (let* ((task-id (format "task-%s" (macher-agent--generate-uuid)))
-         (payload (list :type 'SEND_MESSAGE
-                        :task-id task-id
-                        :message (list :instructions instructions)
-                        :metadata (list :buffer_name specialist-buf-name
-                                        :background t
-                                        :suppress-patch t))))
-    ;; Register completion callback
-    (puthash task-id callback macher-agent--pending-callbacks)
-    ;; Dispatch message through the A2A pipeline
-    (macher-agent-a2a-dispatch (list payload) nil)))
+         (payload (macher-agent-make-a2a-payload
+                   :type 'SEND_MESSAGE
+                   :task-id task-id
+                   :payload (list :instructions instructions)
+                   :message (list :instructions instructions)
+                   :target specialist-buf-name
+                   :metadata (list :buffer_name specialist-buf-name
+                                   :background t
+                                   :suppress-patch t))))
+    ;; Dispatch message directly through the A2A pipeline
+    (macher-agent-a2a-dispatch
+     (list payload)
+     (lambda (results)
+       (when (functionp callback)
+         (funcall callback (aref results 0)))))))
 
 ;; Usage example:
 (my-setup-resident-specialist "*resident-reviewer*" "elisp-reviewer")
@@ -156,7 +173,7 @@ Programmatically, resident specialist bots are created and managed using Emacs L
  "*resident-reviewer*"
  "Review pull request diff in buffer *pr-diff*"
  (lambda (result)
-   (message "Specialist review completed: %s" (plist-get result :data))))
+   (message "Specialist review completed: %s" (plist-get result :payload))))
 ```
 
 ## The fire-and-forget worker (background tasks)
@@ -176,17 +193,24 @@ The active agent calls `execute_subagents` with an array of task objects. The to
 ```
 
 ### Programmatic execution
-At the Emacs Lisp level, background tasks are initiated by passing a task specification property list containing `:background t` to `macher-agent-spawn-task`. The function registers a completion callback for background logging or notification while returning control instantly to the caller thread. Task response properties such as status and output data are extracted from the result property list using standard extraction functions (`(plist-get result :status)` and `(plist-get result :data)`).
+At the Emacs Lisp level, background tasks are initiated using `macher-agent-a2a-dispatch` with task payloads marked with `:background t`. The dispatcher registers a completion callback for background logging or notification while returning control instantly to the caller thread. Task response properties such as status and payload data are extracted from the result property list using standard extraction functions (`(plist-get result :status)` and `(plist-get result :payload)`).
 
 ```elisp
-(macher-agent-spawn-task
- '(:buffer_name "*bg-task*"
-   :instructions "Generate offline documentation index"
-   :background t)
- (lambda (result)
-   (message "Background task finished with status: %s, data: %s"
-            (plist-get result :status)
-            (plist-get result :data))))
+(let* ((task-id (format "bg-task-%04x" (random #xffff)))
+       (payload (macher-agent-make-a2a-payload
+                 :type 'SEND_MESSAGE
+                 :task-id task-id
+                 :payload (list :instructions "Generate offline documentation index")
+                 :metadata (list :buffer_name "*bg-task*"
+                                 :background t
+                                 :suppress-patch t))))
+  (macher-agent-a2a-dispatch
+   (list payload)
+   (lambda (results)
+     (let ((res (aref results 0)))
+       (message "Background task finished with status: %s, payload: %s"
+                (plist-get res :status)
+                (plist-get res :payload))))))
 ```
 
 ## Hub-and-spoke (hierarchical delegation)
@@ -209,16 +233,29 @@ An orchestrator creates intermediate manager subagents using `spawn_subagent`. O
 ```
 
 ### Programmatic execution
-Programmatically, hub-and-spoke hierarchies are constructed by nesting calls to `macher-agent-spawn-task` inside task completion callbacks. A root call spawns a manager task, whose callback spawns child tasks, aggregating child results before resolving the parent callback.
+Programmatically, hub-and-spoke hierarchies are constructed by nesting dispatches through `macher-agent-a2a-dispatch` inside task completion callbacks. A root call dispatches a manager task, whose callback dispatches child tasks, aggregating child results before resolving the parent callback.
 
 ```elisp
-(macher-agent-spawn-task
- '(:buffer_name "*module-manager*" :instructions "Orchestrate module construction")
- (lambda (manager-res)
-   (macher-agent-spawn-task
-    '(:buffer_name "*leaf-worker*" :instructions "Build module core logic")
-    (lambda (worker-res)
-      (message "Leaf worker completed: %s" worker-res)))))
+(let* ((mgr-payload
+        (macher-agent-make-a2a-payload
+         :type 'SEND_MESSAGE
+         :task-id "manager-task"
+         :payload (list :instructions "Orchestrate module construction")
+         :metadata (list :buffer_name "*module-manager*"
+                         :presets '("module-manager")))))
+  (macher-agent-a2a-dispatch
+   (list mgr-payload)
+   (lambda (manager-res)
+     (let* ((leaf-payload
+             (macher-agent-make-a2a-payload
+              :type 'SEND_MESSAGE
+              :task-id "leaf-task"
+              :payload (list :instructions "Build module core logic")
+              :metadata (list :buffer_name "*leaf-worker*"))))
+       (macher-agent-a2a-dispatch
+        (list leaf-payload)
+        (lambda (worker-res)
+          (message "Leaf worker completed: %s" worker-res)))))))
 ```
 
 ## Parallel execution in waves (dependency graphs)
@@ -227,7 +264,7 @@ Programmatically, hub-and-spoke hierarchies are constructed by nesting calls to 
 Complex workflows often consist of distinct stages where tasks in a subsequent wave depend strictly on Virtual File System state or data produced during a prior wave. For example, code generation must finish before static analysis or test execution can begin. Staged pipeline execution enforces these dependencies across concurrent workers.
 
 ### Interactive execution
-Wave 1 subagents are dispatched using `execute_subagents` to perform initial code generation or refactoring tasks. Concurrently or immediately afterwards, Wave 2 subagents are spawned and call `wait_for_vfs_semaphore` with a targeted resource path. `wait_for_vfs_semaphore` registers a closure callback directly into `macher-agent--pending-callbacks` and invokes `macher-agent--vfs-a2a-callback` with an `ACQUIRE_LOCK` payload. The point-to-point callback listener tracks the resource lock in `macher-agent--vfs-lock-table` and directly executes the registered callback when the lock is acquired, resuming Wave 2 execution.
+Wave 1 subagents are dispatched using `execute_subagents` to perform initial code generation or modification tasks. Concurrently or immediately afterwards, Wave 2 subagents are spawned and call `wait_for_vfs_semaphore` with a targeted resource path. `wait_for_vfs_semaphore` registers a change notification listener closure directly into `macher-agent--pending-callbacks` for the monitored file or buffer. When Wave 1 creates or modifies the target resource in the Virtual File System, the notification triggers, executing the pending callback with the updated content preview and resuming Wave 2 execution.
 
 ```lisp
 ;; Wave 1: Dispatched to create the interface schema
@@ -258,18 +295,24 @@ The orchestrator uses `spawn_subagent` to initialise producer and critic subagen
 ```
 
 ### Programmatic execution
-Programmatically, a feedback loop is implemented using a recursive Emacs Lisp function that calls `macher-agent-spawn-task`. The function inspects evaluation results and conditionally re-spawns refinement tasks until a termination predicate returns non-nil.
+Programmatically, a feedback loop is implemented using a recursive Emacs Lisp function that dispatches payloads through `macher-agent-a2a-dispatch`. The function inspects evaluation results and conditionally re-dispatches refinement tasks until a termination predicate returns non-nil.
 
 ```elisp
 (defun run-critic-refiner-loop (buffer-name iteration max-iterations)
   (when (< iteration max-iterations)
-    (macher-agent-spawn-task
-     `(:buffer_name ,buffer-name
-       :instructions ,(format "Refine draft iteration %d based on feedback." iteration))
-     (lambda (result)
-       (if (string-match-p "APPROVED" (or (plist-get result :data) ""))
-           (message "Refinement succeeded on iteration %d" iteration)
-         (run-critic-refiner-loop buffer-name (1+ iteration) max-iterations))))))
+    (let ((payload (macher-agent-make-a2a-payload
+                    :type 'SEND_MESSAGE
+                    :task-id (format "refine-%d" iteration)
+                    :payload (list :instructions (format "Refine draft iteration %d based on feedback." iteration))
+                    :metadata (list :buffer_name buffer-name
+                                    :suppress-patch t))))
+      (macher-agent-a2a-dispatch
+       (list payload)
+       (lambda (results)
+         (let ((result (aref results 0)))
+           (if (string-match-p "APPROVED" (or (plist-get result :payload) ""))
+               (message "Refinement succeeded on iteration %d" iteration)
+             (run-critic-refiner-loop buffer-name (1+ iteration) max-iterations))))))))
 ```
 
 ## Peer-to-peer and lateral communication
@@ -281,7 +324,7 @@ In decentralised agent architectures, independent specialist workers need to coo
 Specialist agents communicate laterally through two complementary mechanisms:
 
 1. **Direct message passing**: Agents send messages to resident specialist buffers using `send_message`. Target bots waiting on `wait_for_message` are woken immediately with the delivered payload.
-2. **Shared state synchronisation**: Workers write intermediate artefacts, configuration schemas, or shared state to workspace files using `write_file_in_workspace`. Peer agents coordinate access using `wait_for_vfs_semaphore`, which registers a closure callback into `macher-agent--pending-callbacks` with an `ACQUIRE_LOCK` payload. The point-to-point lock listener manages resource allocation in `macher-agent--vfs-lock-table` and executes the pending callback directly upon lock acquisition.
+2. **Shared state synchronisation**: Workers write intermediate artefacts, configuration schemas, or shared state to workspace files using `write_file_in_workspace`. Peer agents coordinate access using `wait_for_vfs_semaphore`, which registers a change notification listener into `macher-agent--pending-callbacks` for the monitored path. When the resource is created or modified in the Virtual File System, the notification triggers and executes the pending callback directly, resuming the waiting agent.
 
 ```lisp
 ;; Peer worker 1 writes intermediate result to the Virtual File System
@@ -304,14 +347,14 @@ Specialist agents communicate laterally through two complementary mechanisms:
 When an agent performs long sequential tasks, its conversation buffer grows large, leading to context window saturation, increased token costs, and degraded instruction following. Context-preserving handoff transfers operational control to a fresh subagent buffer while terminating the exhausted buffer, preserving continuity without context decay.
 
 ### Interactive execution
-An active agent nearing context saturation writes a summary of current progress, open items, and environment state to workspace files. The agent then calls `spawn_subagent` or `execute_subagents` to launch a new continuation subagent supplied with the summary file path. Finally, the departing agent executes `mark_self_for_reap` to mark its own buffer for automatic cleanup.
+An active agent nearing context saturation writes a summary of current progress, open items, and environment state to workspace files. The agent then calls `spawn_subagent` to launch a new continuation subagent supplied with the summary file path. Calling `submit_task_result` with suppress-patch or ephemeral metadata automatically marks the exhausted buffer as ready to reap upon turn completion.
 
 ```lisp
 ;; Launch continuation worker with state context
 (spawn_subagent :name "*continuation-worker*" :presets ["elisp-expert"])
 
-;; Mark active buffer for immediate termination upon turn completion
-(mark_self_for_reap)
+;; Submit final answer and finish turn
+(submit_task_result :final_answer "Handoff state prepared in state.txt.")
 ```
 
 ### Programmatic execution
