@@ -356,6 +356,25 @@ When user interfaces or interaction states are altered, recaps present structura
 +-------------------------------------------------+
 #+end_example
 ```
+## Auto skills using the use_skill tool
+
+### Problem statement
+Agents require diverse capabilities across long-running sessions. However, loading all tools simultaneously overwhelms context windows. Presenting agents with static capabilities restricts their capacity for dynamic adoption of specialised domain knowledge.
+
+The `use_skill` tool resolves this limitation. It provides the agent with a catalogue of available skills for dynamic activation of specialised presets. The agent completes the domain task using focused toolsets and ensures automatic restoration of its baseline profile upon completion.
+
+### Dynamic skill directive injection
+When the `use_skill` tool is enabled agents have an awareness of all the available skills. When a prompt requiress one of these skills they are able to apply the skill (preset) and have the directive/tools applied allowing them to operate in that persona.
+
+### Interactive usage
+Interactive invocation of the `use_skill` tool occurs when the agent encounters tasks outside its active domain. The tool accepts the requested skill name and optional instructions.
+
+```elisp
+(:name "use_skill" :args (:name "elisp-reviewer"))
+```
+
+The system activates the `elisp-reviewer` skill, updates the transmission state, enabling the tools and directives for that skill. The framework then restores the original preset once that task is complete.
+
 ## Bot mode (Grok bot pattern)
 
 Bot mode provides persistent conversational specialist agents in dedicated buffers. The bot retains continuous dialogue context, loaded toolsets, and project state across multiple user interaction turns.
