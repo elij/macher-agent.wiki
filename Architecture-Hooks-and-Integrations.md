@@ -35,7 +35,9 @@ graph TD
 ## Translating Claude Code commands to Macher
 
 ### Problem statement
-Terminal-based artificial intelligence coding assistants such as Claude Code rely on slash commands (such as `/compact`, `/plan`, `/init`, `/btw`, `/rewind`, `/goal`, and `/statusline`) to manage conversation context, trigger specialised workflows, inject thoughts mid-session, revert changes, and display status information. In an Emacs-native environment powered by `gptel`, `macher`, and `macher-agent`, these interaction patterns are translated into idiomatic Emacs Lisp functions, interactive commands (`M-x`), mode hooks, user interface header-line features, or modular skills.
+Terminal-based artificial intelligence coding assistants rely on slash commands to steer execution. These commands manage conversation context, trigger workflows, inject thoughts, and revert changes.
+
+In Emacs, `gptel`, `macher`, and `macher-agent` translate these patterns into idiomatic Emacs Lisp. Commands map to interactive functions (`M-x`), mode hooks, header-line features, or modular skills.
 
 ### Command mapping matrix
 
@@ -45,20 +47,27 @@ Terminal-based artificial intelligence coding assistants such as Claude Code rel
 | `/plan` | [macher-agent-skills](https://github.com/elij/macher-agent-skills) |
 | `/init` | [macher-agent-skills](https://github.com/elij/macher-agent-skills) |
 | `/btw` | `M-x macher-agent-inject-thought` |
-| `/rewind` | `gptel-org-branching-context`, `M-x macher-agent-branch-chat`, `M-x diff-apply-hunk` (to already applied hunk) |
+| `/rewind` | `gptel-org-branching-context`, `M-x macher-agent-branch-chat`, `M-x diff-apply-hunk` |
 | `/goal` | [macher-agent-skills](https://github.com/elij/macher-agent-skills) |
 | `/statusline` | gptel UI header-line |
 
 ### Explanation of key mappings
 
 - **Skill-based workflows (`/compact`, `/plan`, `/init`, `/goal`)**:
-  In Claude Code, slash commands execute built-in command-line routines. In `macher-agent`, these capabilities are structured as modular skill definitions inside the `macher-agent-skills` repository. Agents inspect or dynamically load skill packages containing system prompts, tool rules, and workflow guidelines to perform these operations natively without requiring dedicated slash-command parsers.
+  In Claude Code, slash commands execute built-in routines.
+  In `macher-agent`, these capabilities are modular skills in the `macher-agent-skills` repository.
+  Agents load skill packages containing prompts, tool rules, and workflow guidelines. This design avoids dedicated slash-command parsers.
 
 - **Mid-flight thought injection (`/btw`)**:
-  The `/btw` command allows users to submit supplementary context or guidance without interrupting an active agent execution loop. In Macher, this functionality is provided by `M-x macher-agent-inject-thought`. Invoking this interactive command prompts the user for input and queues it within a pending thought buffer through `macher-agent-add-pending-instruction`. When the agent completes its current tool execution, the queued thought is prepended to the next prompt turn through `macher-agent-pipe--drain-thought-queue`, steering agent behaviour dynamically.
+  The `/btw` command lets users submit guidance without interrupting an active agent execution loop.
+  In Macher, `M-x macher-agent-inject-thought` provides this functionality.
+  Invoking this command prompts the user for input. It queues instructions using `macher-agent-add-pending-instruction`.
+  When current tool execution completes, `macher-agent-pipe--drain-thought-queue` prepends the queued thought to the prompt. This steers agent behaviour dynamically.
 
 - **Context rewind and state reversion (`/rewind`)**:
-  Reverting conversation history or file modifications maps to three distinct Emacs mechanisms. Conversation history branching is handled through setting `gptel-org-branching-context` to non-nil or invoking `M-x macher-agent-branch-chat`, creating parallel conversation trees without overwriting prior turns. For reversing workspace file edits, `M-x diff-apply-hunk` can be executed on reverse diff hunks to revert individual changes staged in the Virtual File System or written to disk.
+  Reverting conversation history or file modifications maps to three distinct Emacs mechanisms.
+  Branching conversation history uses `gptel-org-branching-context` or `M-x macher-agent-branch-chat`. This creates parallel conversation trees without overwriting prior turns.
+  Reversing workspace file edits uses `M-x diff-apply-hunk` on reverse diff hunks. This reverts individual changes staged in the Virtual File System or written to disk.
 
 - **Status line display (`/statusline`)**:
   Terminal status bars displaying model configuration, token consumption, and background execution state map directly to the `gptel` user interface header-line. The header-line renders real-time updates regarding active models, subagent status, and processing state at the top of the interaction window.
@@ -72,10 +81,10 @@ Operating autonomous agent harnesses across diverse Emacs buffers requires expli
 The standard setup pattern for `macher-agent` separates global framework registration from buffer-local session management:
 
 1. **Global installation (`macher-agent-install`)**:
-   Invoking `(macher-agent-install)` initialises default pipeline steps and dynamic loaders across context resolution, sandboxing, zero-token memory, the Virtual File System, and transmission. It registers global hooks including `macher-agent--fsm-hijack-transform` in `gptel-prompt-transform-functions`, local variable state restoration in `hack-local-variables-hook`, pre-tool logging in `gptel-pre-tool-call-functions`, and `macher-agent--mutation-dispatcher` in `macher-agent-context-mutated-hook`.
+   Invoking `(macher-agent-install)` initialises default pipeline steps and dynamic loaders. It configures context resolution, sandboxing, zero-token memory, the Virtual File System, and transmission. It registers global hooks including `macher-agent--fsm-hijack-transform` in `gptel-prompt-transform-functions`. It also binds state restoration in `hack-local-variables-hook`, pre-tool logging in `gptel-pre-tool-call-functions`, and `macher-agent--mutation-dispatcher` in `macher-agent-context-mutated-hook`.
 
 2. **Buffer-local activation (`macher-agent-mode`)**:
-   Activating `macher-agent-mode` buffer-locally initialises the workspace session, wraps `macher` tools with persistent Virtual File System execution contexts, registers prompt transformation functions (`macher-agent-sync-prompt-transformer` and transformers in `macher-agent-prompt-transformers`, such as `macher-agent-transformer-deduplicate-tools`) in `gptel-prompt-transform-functions`, and binds tool scoping hooks (`macher-agent--enforce-tool-scope`) in `gptel-pre-tool-call-functions`.
+   Activating `macher-agent-mode` buffer-locally initialises the workspace session. It wraps `macher` tools with persistent Virtual File System execution contexts. It registers prompt transformation functions (`macher-agent-sync-prompt-transformer`) in `gptel-prompt-transform-functions`. It also binds tool scoping hooks (`macher-agent--enforce-tool-scope`) in `gptel-pre-tool-call-functions`.
 
 ```elisp
 (use-package macher-agent
@@ -90,7 +99,7 @@ Attaching `macher-agent-mode` to `gptel-mode-hook` ensures that every interactiv
 ## Plug-in model and pipeline registry
 
 ### Pipeline registry architecture
-The `macher-agent` framework provides an extensible pipeline registry mechanism. Pipeline steps are functions stored in `macher-agent-pipeline-registry` and executed sequentially in ascending order of integer priority (lower values execute first).
+The `macher-agent` framework provides an extensible pipeline registry mechanism. Pipeline steps are functions stored in `macher-agent-pipeline-registry`. They execute sequentially in ascending order of integer priority, where lower values execute first.
 
 The core pipelines include:
 - `context-resolution`: Resolves the active workspace context polymorphically from inputs, buffers, payloads, state machines, or workspace directories.
@@ -105,7 +114,7 @@ Custom extensions register pipeline steps using `macher-agent-register-pipeline-
 
 ```elisp
 ;; Register a custom transmission step at priority 75
-(defun my-custom-prompt-guard (state orig-buf presets skills redirect)
+(defun my-custom-prompt-guard (state)
   "Enforce project safety constraints in system directives."
   (push "MANDATORY: Verify all unit tests compile before committing edits."
         (macher-agent-transmission-state-directives state))
@@ -125,7 +134,7 @@ Custom extensions register pipeline steps using `macher-agent-register-pipeline-
 ## Instrumenting the tool lifecycle hooks
 
 ### Problem statement
-Autonomous agent tools and subagents execute within file, buffer, and process environments. Without structured hooks into the execution lifecycle, monitoring agent operations, persisting interaction memory, reacting to Virtual File System modifications, or flushing state upon task completion requires invasive modifications to core functions. Lifecycle hooks provide clean, event-driven interception points across tool validation, context mutations, and task completion.
+Autonomous agent tools and subagents execute within file, buffer, and process environments. Without structured lifecycle hooks, monitoring operations or reacting to Virtual File System modifications requires invasive changes. Lifecycle hooks provide clean, event-driven interception points across context mutations and task completion.
 
 ### Lifecycle hook mapping matrix
 
@@ -135,8 +144,8 @@ Autonomous agent tools and subagents execute within file, buffer, and process en
 | **`UserPromptSubmit`** | `gptel-prompt-transform-functions` | Prompt transformers (`macher-agent-sync-prompt-transformer`) |
 | **`PreToolUse`** | `gptel-pre-tool-call-functions` | Scope enforcement (`macher-agent--enforce-tool-scope`) |
 | **`Stop` / `SubagentStop`** | `gptel-post-response-functions` | Flush execution (`macher-agent-task-flush-hook`) |
-| **`ContextMutation`** | N/A | `macher-agent-context-mutated-hook` |
-| **`VFSFlush`** | N/A | `macher-agent-vfs-flush-hook` |
+| **`ContextMutation`** | None | `macher-agent-context-mutated-hook` |
+| **`VFSFlush`** | None | `macher-agent-vfs-flush-hook` |
 
 ### Lifecycle hook implementation examples
 
@@ -183,28 +192,39 @@ NORM-PATH is the normalised path of the modified file or buffer."
 ### Direct callback routing
 Communication between subagents, specialist bots, and orchestrators uses direct point-to-point Agent-to-Agent (A2A) callback bindings through `macher-agent-a2a-dispatch`.
 
-When a subagent or task is dispatched, a lexical callback closure is registered directly in `macher-agent--pending-callbacks`. When an agent completes a task by invoking `submit_task_result`, the completion payload routes directly to the registered callback. Virtual File System change coordination uses `wait_for_vfs_semaphore`, which registers a change notification listener closure in `macher-agent--pending-callbacks` for the monitored path. When the monitored file or buffer is created or modified within the Virtual File System, the notification listener triggers and executes the registered callback with the updated resource content.
+When a task is dispatched, a lexical callback closure registers directly in `macher-agent--pending-callbacks`.
+When an agent invokes `submit_task_result`, the completion payload routes directly to that callback.
+Virtual File System change coordination uses `wait_for_vfs_semaphore`. It registers a change notification listener closure in `macher-agent--pending-callbacks` for the monitored path.
+When that resource is created or modified in the Virtual File System, the notification triggers. It executes the registered callback with the updated content preview.
 
 ### Resident specialist bot coordination
-Persistent specialist bots run in named resident buffers. When a resident bot completes its current processing cycle, it suspends execution by calling `wait_for_message`, which registers its buffer name in `macher-agent--pending-callbacks`. Other agents dispatch instructions to the bot using `send_message`. The A2A pipeline step `macher-agent-a2a-pipe--route-instructions` detects the waiting callback, wakes the suspended bot with the message payload, and executes the turn without tearing down or reaping the specialist buffer.
+Persistent specialist bots run in named resident buffers.
+When a bot completes its cycle, it suspends execution by calling `wait_for_message`. This registers its buffer name in `macher-agent--pending-callbacks`.
+Other agents dispatch instructions to the bot using `send_message`.
+The A2A pipeline step `macher-agent-a2a-pipe--route-instructions` detects the waiting callback. It wakes the suspended bot with the message payload. The bot executes the turn without tearing down or reaping the buffer.
 
 ### Hidden directives pipeline
-Subagent initialisation and payload construction are handled by a chained reducer pipeline (`macher-agent-a2a-pipeline-functions`). Hidden directives are managed dynamically through a generic directive accumulator:
-- `macher-agent-sandbox-append-ptc-directive`: Appends Programmatic Tool Calling (PTC) prompt hints to `:hidden-directives` when PTC primitives are active.
-- `macher-agent-pipe--append-boot-directive`: Injects boot directives into `:hidden-directives` on initial requests.
-- `macher-agent-pipe--compile-directives`: Accumulates all directive strings in the transmission state, joins them with double newlines (`\n\n`), and appends them to the compiled prompt.
+Subagent initialisation and payload construction use a chained reducer pipeline (`macher-agent-a2a-pipeline-functions`).
+Hidden directives are managed dynamically through pipeline steps:
+- `macher-agent-sandbox-append-ptc-directive`: Appends Programmatic Tool Calling (PTC) prompt hints to directives when PTC primitives are active.
+- `macher-agent-pipe--append-boot-directive`: Injects boot directives into directives on initial requests.
+- `macher-agent-pipe--compile-directives`: Accumulates all directive strings in the transmission state. It joins them with double newlines and appends them to the compiled prompt.
 
-Task submission instructions ("CRITICAL DIRECTIVE: You MUST use the `submit_task_result` tool...") are embedded directly in the tool description of `submit_task_result.el` rather than being hardcoded in the pipeline code.
+Task submission instructions are embedded directly in the tool description of `submit_task_result.el`. They are not hardcoded inside pipeline functions.
 
 ### First-request boot directives
-Skills defined in `SKILL.md` files can declare a `boot-directive` property in their frontmatter header. During skill initialisation through `macher-agent-initialize-skills`, the `boot-directive` is extracted and persisted into `gptel--known-presets`. When a preset is applied to a subagent buffer, `boot-directive` is stored in the buffer-local variable `macher-agent--boot-directive`.
-
-During transmission payload compilation, `macher-agent-pipe--append-boot-directive` inspects the target buffer to determine if the request is initial by checking whether any text property with key `gptel` and value `response` exists (using `(text-property-any (point-min) (point-max) 'gptel 'response)`). If absent, the boot directive is injected for that initial request only, preventing duplicate boot prompt overhead on subsequent turns.
+Skills defined in `SKILL.md` files can declare a `boot-directive` property in their frontmatter header.
+During skill initialisation through `macher-agent-initialize-skills`, the `boot-directive` is extracted and persisted into `gptel--known-presets`.
+When a preset applies to a subagent buffer, `boot-directive` is stored in the buffer-local variable `macher-agent--boot-directive`.
+During transmission payload compilation, `macher-agent-pipe--append-boot-directive` inspects the target buffer. It tests whether any text property with key `gptel` and value `response` exists. It uses `(text-property-any (point-min) (point-max) 'gptel 'response)`.
+If absent, the boot directive is injected for that initial request only. This prevents duplicate boot prompt overhead on subsequent turns.
 
 ## Tool call caching and context pruning
 
 ### Problem statement
-Long-running agent sessions frequently suffer from context rot and excessive token expenditure caused by repeated identical tool calls and context growth. In `macher-agent`, context inflation is mitigated at two levels: duplicate tool call deduplication and overall context size limits. Configuring these thresholds prevents redundant payload generation, saves tokens, and ensures prompt size stays strictly within model context windows.
+Long-running agent sessions frequently suffer from context rot and excessive token expenditure caused by repeated identical tool calls and context growth.
+In `macher-agent`, context inflation is mitigated at two levels: duplicate tool call deduplication and overall context size limits.
+Configuring these thresholds prevents redundant payload generation, saves tokens, and ensures prompt size stays strictly within model context windows.
 
 ### Context management settings
 
@@ -216,13 +236,19 @@ Long-running agent sessions frequently suffer from context rot and excessive tok
 ### Explanation of pruning mechanisms
 
 #### Tool call deduplication (`macher-agent-max-duplicate-tools`)
-When an agent loops through repetitive tasks, historical turns often accumulate identical tool executions with identical argument payloads. Setting `macher-agent-max-duplicate-tools` caps how many repeated tool outputs are preserved in the `gptel` message history. Once the threshold is reached, older identical tool call pairs are pruned or snipped, retaining only the most recent execution results needed for task completion. These filters operate exclusively on the sent payload and not the active buffer.
+When an agent loops through repetitive tasks, historical turns often accumulate identical tool executions with identical argument payloads.
+Setting `macher-agent-max-duplicate-tools` caps how many repeated tool outputs are preserved in the `gptel` message history.
+Once the threshold is reached, older identical tool call pairs are pruned. This retains only the most recent execution results needed for task completion.
+These filters operate exclusively on the sent payload and not the active buffer.
 
 #### Context character clipping (`macher-agent-max-context-chars`)
 
-To protect against context overflow crashes when reading large files or running high-output shell commands, `macher-agent-max-context-chars` establishes model-specific character limits. The variable is structured as an association list mapping model symbols (or `nil` as a fallback) to integer character limits.
+To protect against context overflow when reading large files or running high-output shell commands, `macher-agent-max-context-chars` establishes model-specific character limits.
+The variable is structured as an association list mapping model symbols (or `nil` as a fallback) to integer character limits.
 
-The resolution helper `macher-agent--get-max-context-chars` determines the applicable character limit for the current model by inspecting `gptel-model` and looking up the matching entry in `macher-agent-max-context-chars`. If no explicit model entry matches, it falls back to the `nil` key value. Prior to network transmission, `macher-agent-memory-pipe--truncate-buffer` uses this resolved limit to truncate older intermediate tool outputs safely at turn boundaries.
+The resolution helper `macher-agent--get-max-context-chars` determines the applicable character limit for the current model. It inspects `gptel-model` and looks up the matching entry in `macher-agent-max-context-chars`.
+If no explicit model entry matches, it falls back to the `nil` key value.
+Prior to network transmission, `macher-agent-memory-pipe--truncate-buffer` uses this resolved limit to truncate older intermediate tool outputs safely at turn boundaries.
 
 ### Configuration example
 
@@ -238,7 +264,7 @@ You can customise these parameters globally in your Emacs configuration or on a 
 
 ## Evaluations
 
-Evaluations can be run interactively in a buffer, or headlessly in pipelines using Emacs batch mode (`emacs --batch`).
+Evaluations can run interactively in a buffer, or headlessly in pipelines using Emacs batch mode (`emacs --batch`).
 
 ### Language model as a judge (metric evaluators)
 
@@ -263,12 +289,20 @@ Using a language model to score the output of another model based on an evaluati
     (macher-agent-a2a-dispatch
      payloads
      (lambda (scores)
-       (let* ((int-scores (mapcar (lambda (s)
-                                    (string-to-number (or (plist-get s :payload)
-                                                          (plist-get s :message)
-                                                          "0")))
-                                  scores))
-              (avg (/ (apply #'+ int-scores) (float (length int-scores)))))
+       (let* ((scores-list (if (vectorp scores) (append scores nil) scores))
+              (int-scores (mapcar (lambda (s)
+                                    (let ((raw (cond
+                                                ((and (fboundp 'macher-agent-transit-payload-p)
+                                                      (macher-agent-transit-payload-p s))
+                                                 (macher-agent-transit-payload-payload s))
+                                                ((listp s)
+                                                 (or (plist-get s :payload)
+                                                     (plist-get s :data)
+                                                     (plist-get s :message)))
+                                                (t s))))
+                                      (string-to-number (if (stringp raw) raw (format "%s" (or raw "0"))))))
+                                  scores-list))
+              (avg (/ (apply #'+ int-scores) (float (max 1 (length int-scores))))))
          (message "Evaluation run complete. Average score: %.2f / 10" avg)
          (when (functionp callback)
            (funcall callback avg)))))))

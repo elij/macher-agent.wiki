@@ -3,7 +3,9 @@
 ## Subagent user interface pop-ups (window hooks)
 
 ### Problem statement
-When dispatching subagents or executing background operations, monitoring active worker processes without obscuring the primary buffer or cluttering window layouts requires flexible user interface hooks. Default Emacs window display logic may split windows unpredictably or pollute the workspace frame. Subagent window hooks allow users to control how subagent execution buffers are displayed and dismissed throughout their operational lifecycle.
+Dispatching subagents requires flexible user interface hooks to monitor active worker processes. Without hooks, background activity can obscure the primary buffer or clutter window layouts.
+
+Default Emacs window display logic may split windows unpredictably. Subagent window hooks let users control how execution buffers appear and dismiss throughout their lifecycle.
 
 ### Option A: bottom window splits using display-buffer-below-selected
 The `display-buffer-below-selected` approach presents subagent buffers in a dedicated horizontal window split beneath the active buffer. Setting fixed height constraints ensures agent progress remains visible without disrupting primary workspace navigation. Once the subagent concludes execution, the corresponding window is removed automatically:
@@ -86,12 +88,16 @@ The posframe approach displays floating child frames in the bottom-left corner o
 ## Inline LaTeX rendering (ratex.el)
 
 ### Problem statement
-Language models frequently generate mathematical formulas and equations formatted in LaTeX syntax, for example `$...$` or `\[...\]`. Inspecting raw markup directly in output buffers degrades readability during algorithmic or mathematical analysis. Automatic inline rendering parses LaTeX expressions and replaces them with rendered graphical equation previews in real time as the response streams into the buffer.
+Language models frequently generate formulas formatted in LaTeX syntax, for example `$...$` or `\[...\]`.
+
+Inspecting raw markup directly in output buffers degrades readability during analysis. Automatic inline rendering parses LaTeX expressions. It replaces markup with rendered graphical previews in real time as the response streams into the buffer.
 
 <p align="center" width="100%"><img alt="ratex.el" src="https://github.com/user-attachments/assets/be9c0bb8-85f0-4935-b3ea-db58434155c9" /></p>
 
 ### Package setup and post-response rendering
-The `ratex` package provides automated LaTeX preview rendering across markdown modes. Registering a post-response hook with `gptel-post-response-functions` ensures `ratex-refresh-previews` executes as soon as a streaming response completes, rendering mathematical formulas directly within `gptel-mode` interaction buffers:
+The `ratex` package provides automated LaTeX preview rendering across markdown modes.
+
+Registering a hook in `gptel-post-response-functions` ensures `ratex-refresh-previews` executes when a response completes. This renders mathematical formulas directly within `gptel-mode` interaction buffers:
 
 ```elisp
 (use-package ratex
@@ -114,7 +120,9 @@ The `ratex` package provides automated LaTeX preview rendering across markdown m
 ## Auto-resuming saved conversations
 
 ### Problem statement
-When saved chat transcripts or markdown interaction logs containing file-local variable declarations (for example `gptel-model`, `gptel-backend`, or system prompts) are reopened in a new Emacs session, Emacs initialises the buffer in standard Markdown mode without activating `gptel-mode` and `macher-agent-mode`. Requiring manual mode activation to resume saved agent interactions creates friction during workflow restoration.
+Saved chat transcripts often contain file-local variable declarations, such as `gptel-model` or `gptel-backend`.
+
+When reopened in a new session, Emacs initialises the buffer in standard Markdown mode. It does not activate `gptel-mode` or `macher-agent-mode` automatically. Requiring manual mode activation creates friction during workflow restoration.
 
 ### Local variable hook implementation
 Attaching a switching function to `hack-local-variables-hook` evaluates buffer-local configurations after local variables are set. If a buffer-local `gptel-model` variable is detected, the function enables `gptel-mode` and ensures `macher-agent-mode` is activated buffer-locally. With `(macher-agent-install)` called globally, enabling `macher-agent-mode` restores session management, prompt transformers, and scoped tools:
@@ -138,7 +146,7 @@ During long-running multi-tool executions or subagent tasks, an agent may adopt 
 ### Steering mechanism and execution queue
 The command `M-x macher-agent-inject-thought` (accessible through the `/btw` command) allows interactive instruction injection while the agent executes in the background. When invoked, it prompts the user for a directive string and queues it using `macher-agent-add-pending-instruction` formatted as a user override.
 
-Upon concluding its current tool invocation, the runtime checks the pending instruction queue and injects queued user overrides directly into system directives prior to processing subsequent model evaluation turns through `macher-agent-pipe--drain-thought-queue`, providing immediate steering without interrupting process state.
+Upon concluding its current tool invocation, the runtime checks the pending instruction queue. `macher-agent-pipe--drain-thought-queue` injects queued user overrides directly into system directives before subsequent model turns. This provides immediate steering without interrupting process state.
 
 ## Context rewinding and branching (/rewind)
 
@@ -146,6 +154,6 @@ Upon concluding its current tool invocation, the runtime checks the pending inst
 When testing alternative design choices or recovering from ineffective multi-step tool calls, continuing a linear conversation thread within a contaminated context degrades model performance. Context rewinding and branching allow users to branch the chat session into isolated buffers or revert context to previous checkpoints.
 
 ### Context branching and rewind management
-The command `M-x macher-agent-branch-chat` creates a cloned chat buffer inheriting the full conversation transcript, active backend (`gptel-backend`), active model (`gptel-model`), system prompt (`gptel-system-prompt`), and agent skill configuration (`macher-agent--active-skill-sym`), allowing independent exploration without affecting the original thread.
+The command `M-x macher-agent-branch-chat` creates a cloned chat buffer. The clone inherits the conversation transcript, backend (`gptel-backend`), model (`gptel-model`), system prompt (`gptel-system-prompt`), and skill configuration. This allows independent exploration without affecting the original thread.
 
 In Org mode environments, configuring `gptel-org-branching-context` to non-nil allows rewinding context back to specific section headings, truncating subsequent turns while preserving prior context state. Combined with patch management tools such as `M-x diff-apply-hunk`, users can revert applied workspace changes alongside chat state resets.

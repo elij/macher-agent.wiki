@@ -3,10 +3,14 @@
 ## Programmatic tool calling (PTC)
 
 ### Problem statement
-Executing multi-step operations or chained tool calls through language model agents traditionally requires multiple sequential round-trips. Each invocation forces the model to inspect intermediate results before issuing the next tool payload, increasing API latency, token consumption, and the risk of instruction drift. Programmatic tool calling (PTC) resolves this bottleneck by allowing the agent to construct and execute Emacs Lisp orchestration scripts in an isolated sandbox runtime. Tool primitives, control flow, loops, and intermediate data transformations execute within a single turn.
+Executing chained tool calls through language models traditionally requires multiple sequential round-trips. Each invocation forces the model to inspect intermediate results before issuing subsequent payloads. This increases latency and token consumption.
+
+Programmatic tool calling (PTC) resolves this bottleneck. The agent constructs and executes Emacs Lisp orchestration scripts inside an isolated sandbox. Tool primitives, loops, and data transformations execute within a single turn.
 
 ### Setup in SKILL.md
-Agent skills defined in `SKILL.md` register permitted tool primitives by declaring a `ptc-primitives` list in their YAML frontmatter header. Frontmatter properties are extracted during skill initialisation and persisted into `gptel--known-presets`. When PTC primitives are active, the pipeline step `macher-agent-sandbox-append-ptc-directive` appends PTC prompt hints to `:hidden-directives`, directing the agent to use the `ptc_execution` tool for script execution through `macher-agent--inject-ptc-prompt`. In addition, frontmatter can specify an initial request `boot-directive`, which is stored in `gptel--known-presets` and set as `macher-agent--boot-directive`.
+Agent skills defined in `SKILL.md` register permitted tool primitives by declaring `ptc-primitives` in their YAML frontmatter header. Frontmatter properties are extracted during skill initialisation and persisted into `gptel--known-presets`.
+
+When PTC primitives are active, `macher-agent-sandbox-append-ptc-directive` appends PTC prompt hints to directives. This guides the agent to use `ptc_execution`. Frontmatter can also specify a `boot-directive`. This is stored in `gptel--known-presets` and set as `macher-agent--boot-directive`.
 
 PTC tool use is described in the language model system directive:
 
@@ -35,12 +39,9 @@ During interactive execution, the language model invokes `ptc_execution` with a 
                  (list
                   (list :buffer_name fr_agent :instructions \"What is the capital of France?\")
                   (list :buffer_name es_agent :instructions \"What is the capital of Spain?\")))))
-  (format \"Response from France Expert (%s): %s\\nResponse from Spain Expert (%s): %s\"
-          fr_agent
-          (car results)
-          es_agent
-          (cadr results)))"))
+  (format \"Aggregated Results:\\n%s\" results))"))
 ```
+
 <p align="center" width="100%"><img alt="PTC-execution" src="https://github.com/user-attachments/assets/bac858ef-61e0-439f-87ee-9b950d30ebe3" /></p>
 
 ### Detached interactive PTC
@@ -67,7 +68,9 @@ For use cases that involve interacting with tools from elisp, a detached sandbox
 ## Recursive agent swarms
 
 ### Problem statement
-Deeply nested, stateful computations or linear sequence calculations across distributed subagents often encounter call stack depth limitations or saturate context windows if managed by a single coordinator. The recursive agent swarm pattern constructs a linear, asynchronous recursive chain. Each subagent in the chain computes an intermediate state step, spawns a single child subagent, and passes the updated state forward down the chain before forwarding the final computed result back up upon completion.
+Deeply nested computations across distributed subagents often encounter call stack depth limitations. Managing them through a single coordinator saturates context windows.
+
+The recursive agent swarm pattern constructs a linear, asynchronous recursive chain. Each subagent in the chain computes an intermediate state step. It spawns a single child subagent and passes the updated state forward. Upon reaching the base case, the final result returns back up the chain.
 
 ### Execution flow
 ```mermaid
@@ -117,7 +120,7 @@ CRITICAL INSTRUCTIONS:
      - New Current Value = [B]
      - New Next Value = [A] + [B]
    - Use `spawn_subagent` to spawn EXACTLY ONE child. You MUST use the preset `["fibonacci"]`. Give it a unique name (for example, "fib-node-[New Remaining Steps]").
-   - Use `delegate_tasks_to_subagents` to trigger the child. Pass the exact string: 
+   - Use `delegate_tasks_to_subagents` to trigger the child. Pass the exact string:
      "TASK: Remaining Steps: [New Remaining Steps], Current Value: [New Current Value], Next Value: [New Next Value]"
    - The framework will automatically suspend your execution. 
 4. When your execution resumes, your child will have returned a final integer. You must take that exact integer and pass it back up the chain by calling `submit_task_result`. Do not modify the integer.
@@ -191,7 +194,9 @@ For JavaScript and TypeScript environments, custom tools can be registered to ev
 ```
 
 ### Usage explanation
-The agent invokes these compute tools when precision calculations or programmatic data generation are required. The Emacs Lisp tool safely evaluates forms within a restricted sandbox environment, preventing unauthorised side effects. The Deno tool writes the provided TypeScript code to a temporary file, executes it in a separate process, captures standard output, and removes the temporary file upon completion.
+The agent invokes these compute tools when precision calculations or programmatic data generation are required. The Emacs Lisp tool safely evaluates forms within a restricted sandbox, preventing unauthorised side effects.
+
+The Deno tool writes TypeScript code to a temporary file. It executes the file in an external process, captures output, and deletes the temporary file.
 
 ## Self-evolving agent
 
@@ -244,7 +249,9 @@ The core structure for defining and evaluating the state machine relies on a uni
 ```
 
 ### Defining node functions
-Node functions accept a state property list, modify parameters, and return the updated state. When querying a language model, the node dispatches a message payload using `macher-agent-a2a-dispatch`, waits for response generation via process output polling, and extracts the resulting text:
+Node functions accept a state property list, modify parameters, and return updated state.
+When querying a model, the node dispatches a payload through `macher-agent-a2a-dispatch`.
+It waits for response generation using process output polling, then extracts the resulting text:
 
 ```elisp
 (defun macher-agent-extract-last-response (buffer)
@@ -313,7 +320,9 @@ To execute the pipeline, assemble the node definitions and edge mappings into an
 ## Agent-native artefacts (visual recap through Org-Babel)
 
 ### Problem statement
-Reviewing extensive code changes across multiple workspace files, schema updates, or API alterations through raw diff outputs requires substantial cognitive effort. Agent-native visual recaps synthesise complex workspace diffs into structured Emacs Org-Babel documents. These recaps combine high-level architectural narratives, API tables, annotated code diffs, and text-based user interface wireframes, giving reviewers a clear structural map of changes before examining raw source code.
+Reviewing extensive code changes across multiple workspace files or API alterations through raw diffs requires substantial cognitive effort. Agent-native visual recaps synthesise complex workspace diffs into structured Emacs Org-Babel documents.
+
+These recaps combine high-level architectural narratives, API tables, annotated diffs, and text wireframes. Reviewers receive a clear structural map before inspecting raw code.
 
 ### Visual recap skill and canonical shape
 The `visual-recap` skill analyses Git diffs, file statistics, and source context using `read_file_in_workspace` and writes a complete recap document through `write_file_in_workspace`. Recaps follow a strict canonical structure:
@@ -349,133 +358,6 @@ When user interfaces or interaction states are altered, recaps present structura
 ```
 ## Bot mode (Grok bot pattern)
 
+Bot mode provides persistent conversational specialist agents in dedicated buffers. The bot retains continuous dialogue context, loaded toolsets, and project state across multiple user interaction turns.
+
 <img alt="BotMode" src="https://github.com/user-attachments/assets/2d928ebc-8241-44e1-9212-07d30b283151" />
-
-### Problem statement
-Standard agent workflows spawn transient subagents for isolated tasks and destroy the subagent buffer when execution completes. This lifecycle model introduces significant latency and memory loss in complex projects that require continuous domain expertise. Repeatedly recreating specialist subagents incurs prompt token overhead, resets conversation history, and discards resident working state. The Bot Mode pattern transforms agent profiles into long-lived, persistent resident bots. Resident bots maintain continuous memory, warm tool caches, and distinct domain personas inside dedicated buffers, ready to receive and execute delegated tasks without buffer teardown.
-
-### Architecture of resident specialist bots
-In Bot Mode, each specialist bot operates inside a dedicated, named Emacs buffer (such as `*db-architect*` or `*security-auditor*`). A resident specialist bot maintains four discrete operational layers:
-
-1. **Dedicated role and persona**: A tailored system prompt configured through `gptel-system-prompt` and behavioural rules declared in its skill definition.
-2. **Individual model configuration**: An independent language model backend and parameter profile (such as `gptel-backend`, `gptel-model`, and temperature) chosen specifically for the domain role.
-3. **Resident memory and state**: Continuous conversation history and local Virtual File System context preserved across repeated task turns without context loss.
-4. **Specialised skill presets**: Scoped toolsets and execution directives loaded from `SKILL.md` presets, ensuring that the bot retains only the capabilities necessary for its specific domain.
-
-### Event suspension with wait_for_message
-To remain resident without running idle polling loops or terminating the buffer session, specialist bots use the `wait_for_message` tool.
-
-1. Upon initialisation or after completing an assigned task, the bot invokes `wait_for_message`.
-2. The tool captures the buffer name of the bot and registers a resumption closure in `macher-agent--pending-callbacks`.
-3. The framework suspends bot execution while keeping the Emacs buffer alive. The cleanup flag `macher-agent--ready-to-reap` remains unset.
-4. When an incoming task arrives, the framework resolves the pending callback in `macher-agent--pending-callbacks`, injects the message payload into the buffer, and resumes the language model turn.
-
-### Point-to-point communication and peer dispatch
-Resident bots communicate directly with orchestrators and peer specialist bots using point-to-point message dispatch:
-
-- **Point-to-point dispatch (`send_message`)**: An orchestrator or peer bot transmits instructions directly to a named resident bot using `send_message`. The tool delivers an asynchronous agent-to-agent payload through `macher-agent-a2a-dispatch` without blocking the sender.
-- **Autonomous peer collaboration**: Peer bots can communicate laterally by invoking `send_message` on each other, allowing specialist bots to collaborate on complex subtasks without routing intermediate dialogue through a central orchestrator.
-
-### Resident bot interaction flow
-```mermaid
-sequenceDiagram
-    participant Orchestrator as Orchestrator Agent
-    participant Architect as *db-architect* Bot
-    participant Security as *security-auditor* Bot
-
-    Note over Architect,Security: Bots initialised and suspended with wait_for_message
-    Orchestrator->>Architect: send_message(:buffer_name "*db-architect*", :message "Design schema for user sessions")
-    Note over Architect: Woken by A2A dispatch
-    Architect->>Security: send_message(:buffer_name "*security-auditor*", :message "Audit token storage in session schema")
-    Note over Security: Woken by A2A dispatch
-    Security->>Architect: submit_task_result(:final_answer "Token storage verified and approved")
-    Note over Security: Suspends with wait_for_message
-    Architect->>Orchestrator: submit_task_result(:final_answer "Schema complete and verified with security auditor")
-    Note over Architect: Suspends with wait_for_message
-```
-
-### Resident specialist skill definition
-Specialist bots declare their persistent capabilities and permitted tools in a `SKILL.md` file:
-
-```markdown
----
-name: "db-architect"
-description: "A resident database architect bot that manages schemas and queries."
-allowed-tools:
-  - wait_for_message
-  - send_message
-  - submit_task_result
-  - read_file_in_workspace
-  - write_file_in_workspace
-boot-directive: "Initialise database connection state and await instructions."
----
-You are a resident database architect bot. You maintain persistent schema state and assist peer agents with data modelling and query optimisation.
-
-OPERATING DIRECTIVES:
-1. Complete assigned tasks and return final responses using `submit_task_result`.
-2. When you require assistance from peer specialists (such as security audits), dispatch instructions using `send_message`.
-3. After completing all operations or when idle, call `wait_for_message` immediately to suspend execution and await incoming tasks.
-```
-
-### Emacs Lisp configuration and inter-bot dispatch
-
-The following Emacs Lisp configuration demonstrates resident bot initialisation, model parameter assignment, and point-to-point message dispatch between peer bots. The initialised bot uses its configured preset and boot directive to invoke `wait_for_message` naturally on startup:
-
-```elisp
-(defun macher-agent-init-resident-bot (name preset backend model)
-  "Initialise a persistent resident specialist bot buffer.
-NAME is the target buffer name.
-PRESET is the skill preset symbol or string.
-BACKEND is the gptel backend configuration.
-MODEL is the language model identifier string."
-  (let ((buf (macher-agent-add-subagent name (list preset) (current-buffer))))
-    (with-current-buffer buf
-      ;; Configure dedicated model and backend parameters
-      (setq-local gptel-backend backend)
-      (setq-local gptel-model model)
-      ;; Mark buffer as persistent resident bot to prevent automatic teardown
-      (setq-local macher-agent--is-background t)
-      (setq-local macher-agent--is-ephemeral nil)
-      (setq-local macher-agent--ready-to-reap nil))
-    ;; The applied preset boot directive instructs the bot to invoke wait_for_message naturally
-    buf))
-
-(defun macher-agent-dispatch-to-bot (target-bot message callback)
-  "Dispatch a task MESSAGE to TARGET-BOT and handle response through CALLBACK."
-  (let* ((task-id (format "bot-task-%04x" (random #xffff)))
-         (payload (macher-agent-make-a2a-payload
-                   :type 'SEND_MESSAGE
-                   :task-id task-id
-                   :payload (list :instructions message)
-                   :metadata (list :buffer_name target-bot
-                                   :background t
-                                   :suppress-patch t))))
-    ;; Transmit payload through the agent-to-agent dispatch pipeline
-    (macher-agent-a2a-dispatch
-     (list payload)
-     (lambda (results)
-       (when (functionp callback)
-         (funcall callback (aref results 0)))))))
-
-;; Initialise resident specialist bots with custom configurations
-(macher-agent-init-resident-bot
- "*db-architect*"
- "db-architect"
- gptel-backend
- "gpt-4o")
-
-(macher-agent-init-resident-bot
- "*security-auditor*"
- "security-auditor"
- gptel-backend
- "claude-3-7-sonnet")
-
-;; Dispatch task from orchestrator to resident specialist bot
-(macher-agent-dispatch-to-bot
- "*db-architect*"
- "Draft table definitions for user session storage."
- (lambda (result)
-   (message "Database architect completed task: %s"
-            (plist-get result :payload))))
-```
-

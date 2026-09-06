@@ -14,45 +14,45 @@ The Macher Agent cookbook provides a reference guide for multi-agent workflows, 
 `macher-agent` operates through global package installation and buffer-local minor mode activation:
 
 - `(macher-agent-install)`: Runs globally to register pipeline steps, finite-state machine integrations, and global lifecycle hooks.
-- `macher-agent-mode`: Enables session management, wraps tools with persistent Virtual File System contexts, registers prompt transformers, and enforces tool scoping buffer-locally, attached by adding `macher-agent-mode` to `gptel-mode-hook`.
+- `macher-agent-mode`: Enables session management buffer-locally. It wraps tools with persistent Virtual File System contexts and enforces tool scoping. Attach it to `gptel-mode-hook`.
 
 ## Cookbook patterns
 
 ### Part 1: Orchestration and delegation patterns
 
-- Parallel subagent execution: Distributes isolated tasks across concurrent subagent processes and merges the resulting outputs upon completion using an orchestrator-worker model powered by point-to-point Agent-to-Agent dispatch (`macher-agent-a2a-dispatch`).
-- Persistent specialist bots and resident bot mode: Creates named resident buffers configured with custom profiles, system instructions, and toolsets that remain active across turns, suspending execution with `wait_for_message` and receiving tasks through `send_message`.
-- Hierarchical swarm: Constructs nested agent trees to delegate granular tasks downstream and aggregate results layer by layer, preventing context window saturation at the root node.
-- Dependency graph waves: Executes multi-stage pipelines where execution waves are gated by Virtual File System data dependencies and change notification listeners (`wait_for_vfs_semaphore`).
-- Critic-refiner loop: Implements a cyclic feedback loop between a generator agent writing content and a read-only critic agent evaluating output against specific quality criteria.
-- Peer-to-peer agent teams: Enables decentralised collaboration between independent specialist agents exchanging messages through point-to-point callbacks and resident message queues.
-- Sequential state handoffs: Passes compressed context and task state sequentially from a terminating agent to a fresh instance to avoid context window degradation.
+- Fork-join parallel execution (traditional subagents): Splits workloads into parallel fragments across concurrent subagents. Merges outputs upon completion using point-to-point dispatch (`macher-agent-a2a-dispatch`).
+- Persistent specialist bots and resident bot mode: Creates named resident buffers configured with custom profiles and toolsets. Bots suspend execution with `wait_for_message` and receive instructions through `send_message`.
+- The fire-and-forget worker (background tasks): Dispatches asynchronous background tasks without blocking the active orchestrator. Uses `execute_subagents` for non-blocking execution.
+- Hub-and-spoke (hierarchical delegation): Constructs nested agent trees to delegate granular tasks downstream. Managers aggregate leaf worker results to prevent context saturation.
+- Parallel execution in waves (dependency graphs): Enforces staged execution where subsequent waves depend on earlier Virtual File System changes. Workers coordinate using `wait_for_vfs_semaphore`.
+- Do-while feedback loop (critic-refiner): Pairs a producer agent with a read-only critic agent. Generates, evaluates, and refines artefacts until quality standards are met.
+- Peer-to-peer and lateral communication: Enables decentralised collaboration between independent specialist agents. Workers exchange messages and synchronise state without routing through a central orchestrator.
+- Context-preserving handoff (linear continuations): Transfers operational state sequentially from an exhausted buffer to a fresh instance. Prevents context degradation during long-running tasks.
 
 ### Part 2: Advanced agentic patterns
 
-- Programmatic tool calling (PTC): Executes complex, multi-step tool workflows and transformations inside an isolated Emacs Lisp evaluation sandbox in a single request turn.
-- Recursive agent swarms: Executes linear recursive agent chains by computing intermediate states and delegating downstream tasks asynchronously.
-- Program-aided compute (PAL): Separates non-deterministic reasoning from exact deterministic calculation by evaluating scripts in isolated Emacs Lisp or external runtimes.
-- Self-evolving agents: Enables orchestrator agents to write new skill definitions directly to the Virtual File System at runtime and spawn subagents configured with dynamic capabilities.
-- Graph-based workflows: Builds deterministic, node-based state machine workflows natively in Emacs Lisp using explicit node functions, transition edges, and state loops.
-- Agent-native visual recaps: Synthesises complex code modifications into structured Emacs Org-Babel documents containing visual wireframes, API summaries, and annotated diff blocks.
+- Programmatic tool calling (PTC): Executes multi-step tool scripts inside an isolated Emacs Lisp evaluation sandbox. Completes complex loops and transformations within a single turn.
+- Recursive agent swarms: Executes linear recursive chains across asynchronous subagents. Each node computes intermediate state and delegates downstream.
+- Sandboxed compute (PAL - program-aided language models): Separates non-deterministic reasoning from exact calculation. Evaluates code in an isolated sandbox to compute verified outputs.
+- Self-evolving agent: Enables orchestrator agents to write new skill definitions directly to the Virtual File System. Spawns specialised subagents with dynamic capabilities.
+- Graph-based workflows: Builds deterministic state machines natively in Emacs Lisp. Routes execution through explicit action functions and transition edges.
+- Agent-native artefacts (visual recap through Org-Babel): Synthesises complex workspace diffs into structured Emacs Org-Babel documents. Includes text wireframes, outcome narratives, and diff blocks.
+- Bot mode (Grok bot pattern): Provides a persistent conversational agent mode within dedicated buffers. Maintains ongoing dialogue and task history across sessions.
 
 ### Part 3: UI, UX, and lifecycle management
 
-- Subagent window display hooks: Manages subagent interaction windows dynamically by binding custom Emacs display functions to dedicated window split configurations.
-- Child frame pop-up stacks: Renders floating status pop-ups for active subagents using overlay child frames stacked at screen boundaries.
-- Auto-resuming saved conversations: Restores `gptel-mode` and `macher-agent-mode` conversation sessions automatically when opening saved markdown files containing model configuration local variables.
-- Real-time header-line tracking: Displays active language model state, subagent execution status, and pending background tasks directly in the Emacs buffer header line.
-- Mid-flight thought injection: Queues steering instructions and manual guidance while an agent is executing background tasks, automatically inserting context into the next turn.
+- Subagent user interface pop-ups (window hooks): Controls subagent display windows through custom hooks. Supports bottom window splits and posframe child frame overlays.
+- Inline LaTeX rendering (ratex.el): Parses mathematical formulas and displays graphical previews in real time. Refreshes rendered equations when responses stream into buffers.
+- Auto-resuming saved conversations: Restores `gptel-mode` and `macher-agent-mode` sessions automatically when opening saved files containing model local variables.
+- Interactive thought injection (/btw steering): Queues guidance while an agent executes background tasks. Injects user overrides into directives before subsequent evaluation turns.
+- Context rewinding and branching (/rewind): Branches chat sessions into isolated buffers or rewinds conversation trees to previous checkpoints using `macher-agent-branch-chat`.
 
 ### Part 4: Architecture, hooks, and integrations
 
-- Standard setup and buffer initialisation: Configures the package through explicit global installation (`macher-agent-install`) and buffer-local minor mode activation (`macher-agent-mode`).
-- Plug-in model and pipeline registry: Extends core agent functionality by registering custom functions into named pipelines (`context-resolution`, `preset-composition`, `transmission`, `artifact-compose`, `payload-merge`) with explicit priority ordering.
-- Point-to-point Agent-to-Agent architecture: Operates through a reducer pipeline and direct callback bindings (`macher-agent-a2a-dispatch`), eliminating intermediate message brokers.
-- Hidden directives pipeline: Accumulates hidden directives dynamically through pipeline steps, embedding directive text in tool descriptions and injecting boot directives on initial request.
-- Model-specific context character limits: Configures context clipping using a model-to-character limit association list (`macher-agent-max-context-chars`).
-- Inline LaTeX preview rendering: Automatically renders embedded mathematical previews within active chat buffers and refreshes them following response generation.
-- Command mapping matrix: Maps terminal-based interaction patterns (such as branching, thought injection, and context pruning) to Emacs-native functions.
-- Event-driven lifecycle hooks: Intercepts session events, task completion flushes, and Virtual File System mutations by hooking into framework lifecycle events.
-- Virtual File System staging: Isolates file and buffer edits inside an in-memory Virtual File System, allowing interactive diff review before committing changes to physical storage.
+- Translating Claude Code commands to Macher: Maps terminal assistant commands to Emacs Lisp functions, interactive commands, and modular skill packages.
+- Package installation and buffer initialisation: Configures the package through global framework registration (`macher-agent-install`) and buffer-local minor mode activation (`macher-agent-mode`).
+- Plug-in model and pipeline registry: Extends agent capabilities by registering custom functions into named pipelines with explicit priority ordering.
+- Instrumenting the tool lifecycle hooks: Monitors task completion and Virtual File System mutations using `macher-agent-task-flush-hook` and `macher-agent-context-mutated-hook`.
+- Point-to-point Agent-to-Agent architecture: Coordinates agents through direct callback bindings (`macher-agent-a2a-dispatch`), eliminating intermediate message brokers.
+- Tool call caching and context pruning: Mitigates context inflation through duplicate tool deduplication and model-specific character limits (`macher-agent-max-context-chars`).
+- Evaluations: Scores model outputs using language model as a judge evaluation rubrics in batch or interactive mode.
