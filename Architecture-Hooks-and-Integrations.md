@@ -41,15 +41,15 @@ In Emacs, `gptel`, `macher`, and `macher-agent` translate these patterns into id
 
 ### Command mapping matrix
 
-| Claude Code command | gptel, Macher, and macher-agent implementation |
-| --- | --- |
-| `/compact` | [macher-agent-skills](https://github.com/elij/macher-agent-skills) |
-| `/plan` | [macher-agent-skills](https://github.com/elij/macher-agent-skills) |
-| `/init` | [macher-agent-skills](https://github.com/elij/macher-agent-skills) |
-| `/btw` | `M-x macher-agent-inject-thought` |
-| `/rewind` | `gptel-org-branching-context`, `M-x macher-agent-branch-chat`, `M-x diff-apply-hunk` |
-| `/goal` | [macher-agent-skills](https://github.com/elij/macher-agent-skills) |
-| `/statusline` | gptel UI header-line |
+|Claude Code command|gptel, Macher, and macher-agent implementation                                      |
+|-------------------|------------------------------------------------------------------------------------|
+|`/compact`         |[macher-agent-skills](https://github.com/elij/macher-agent-skills)                  |
+|`/plan`            |[macher-agent-skills](https://github.com/elij/macher-agent-skills)                  |
+|`/init`            |[macher-agent-skills](https://github.com/elij/macher-agent-skills)                  |
+|`/btw`             |`M-x gptel-send`                                                                    |
+|`/rewind`          |`gptel-org-branching-context`, `M-x macher-agent-branch-chat`, `M-x diff-apply-hunk`|
+|`/goal`            |[macher-agent-skills](https://github.com/elij/macher-agent-skills)                  |
+|`/statusline`      |gptel UI header-line                                                                |
 
 ### Explanation of key mappings
 
@@ -57,12 +57,6 @@ In Emacs, `gptel`, `macher`, and `macher-agent` translate these patterns into id
   In Claude Code, slash commands execute built-in routines.
   In `macher-agent`, these capabilities are modular skills in the `macher-agent-skills` repository.
   Agents load skill packages containing prompts, tool rules, and workflow guidelines. This design avoids dedicated slash-command parsers.
-
-- **Mid-flight thought injection (`/btw`)**:
-  The `/btw` command lets users submit guidance without interrupting an active agent execution loop.
-  In Macher, `M-x macher-agent-inject-thought` provides this functionality.
-  Invoking this command prompts the user for input. It queues instructions using `macher-agent-add-pending-instruction`.
-  When current tool execution completes, `macher-agent-pipe--drain-thought-queue` prepends the queued thought to the prompt. This steers agent behaviour dynamically.
 
 - **Context rewind and state reversion (`/rewind`)**:
   Reverting conversation history or file modifications maps to three distinct Emacs mechanisms.

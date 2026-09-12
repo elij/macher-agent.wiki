@@ -138,16 +138,6 @@ Attaching a switching function to `hack-local-variables-hook` evaluates buffer-l
 (add-hook 'hack-local-variables-hook #'my/markdown-gptel-mode-switch)
 ```
 
-## Interactive thought injection (/btw steering)
-
-### Problem statement
-During long-running multi-tool executions or subagent tasks, an agent may adopt a suboptimal strategy or require updated instructions before completing its active turn. Waiting for the agent to finish all remaining tool invocations before delivering guidance consumes context space and slows iteration.
-
-### Steering mechanism and execution queue
-The command `M-x macher-agent-inject-thought` (accessible through the `/btw` command) allows interactive instruction injection while the agent executes in the background. When invoked, it prompts the user for a directive string and queues it using `macher-agent-add-pending-instruction` formatted as a user override.
-
-Upon concluding its current tool invocation, the runtime checks the pending instruction queue. `macher-agent-pipe--drain-thought-queue` injects queued user overrides directly into system directives before subsequent model turns. This provides immediate steering without interrupting process state.
-
 ## Context rewinding and branching (/rewind)
 
 ### Problem statement
