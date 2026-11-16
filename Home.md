@@ -38,6 +38,7 @@ The Macher Agent cookbook provides a reference guide for multi-agent workflows, 
 - Graph-based workflows: Builds deterministic state machines natively in Emacs Lisp. Routes execution through explicit action functions and transition edges.
 - Agent-native artefacts (visual recap through Org-Babel): Synthesises complex workspace diffs into structured Emacs Org-Babel documents. Includes text wireframes, outcome narratives, and diff blocks.
 - Auto skills using the use_skill tool: Provides direct injection of available skills into dynamic instruction blocks. Supports auto activation of specialised presets and ensures automatic restoration of baseline configurations upon completion.
+- Skills with remote tools: Configures provider-hosted tools (such as Gemini `google_search`) via `disable-local-tools: true`, omitting local workspace tools and flattening prior local tool history on outgoing turns.
 - Bot mode (Grok bot pattern): Provides a persistent conversational agent mode within dedicated buffers. Maintains ongoing dialogue and task history across sessions.
 
 ### Part 3: UI, UX, and lifecycle management

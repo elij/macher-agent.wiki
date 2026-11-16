@@ -375,6 +375,53 @@ Interactive invocation of the `use_skill` tool occurs when the agent encounters 
 
 The system activates the `elisp-reviewer` skill, updates the transmission state, enabling the tools and directives for that skill. The framework then restores the original preset once that task is complete.
 
+## Skills with remote tools
+
+### Problem statement
+Some tasks rely on provider-hosted capabilities, for example Gemini Google Search grounding or URL context retrieval, rather than local workspace or orchestration tools. Passing local tool schemas alongside provider-hosted tools causes schema conflicts or unintended local tool calls.
+
+Configuring a skill with `disable-local-tools: true` instructs `macher-agent` to omit local `gptel-tools`, programmatic tool calling primitives, dynamic memory tools, and `submit_task_result` directives, forwarding the declared `allowed-tools` entries as provider request parameters instead.
+
+### Setup in SKILL.md
+Declare `disable-local-tools: true` in the YAML frontmatter alongside `exclusive: true`, the target `model` (and optional `backend`), and the remote tool identifiers in `allowed-tools`:
+
+```markdown
+---
+name: google-search
+description: Grounds responses in live Google Search results via Gemini without local workspace tools.
+model: gemini-flash-latest
+exclusive: true
+disable-local-tools: true
+allowed-tools: [google_search]
+---
+
+# Google Search Grounding Persona
+
+You answer factual, current, and external queries using Gemini's built-in Google Search grounding. Local workspace and orchestration tools are disabled while this skill is active.
+
+## Core directives
+1. Ground claims in search results: verify dates, scores, versions, and recent events against retrieved web results rather than relying on static training memory.
+2. Cite sources inline: name the publication, official site, or match report alongside key facts and dates.
+3. Reply directly in text: provide a clear, self-contained answer directly in your response without attempting to call local tools.
+```
+
+### Execution and isolation behaviour
+1. Buffer activation via `macher-agent-use-skill` sets `gptel--request-params`, clears `gptel-tools`, and enables `macher-agent--disable-local-tools` in the buffer. Hot-editing `SKILL.md` in the Virtual File System updates the active request parameters on live state machines, and removing `disable-local-tools` restores local tool resolution on the next turn.
+2. Inline invocation via `@google-search` isolates the override to the outgoing transmission buffer and finite-state machine, leaving the main chat buffer's `gptel-backend`, `gptel-model`, `gptel-tools`, and `gptel--request-params` unchanged.
+3. Prior local tool blocks in the wire buffer are flattened into plain text by `macher-agent--flatten-wire-tool-regions` and `macher-agent--sanitize-prompts-for-toolless` so the remote backend does not receive local `functionCall` or `functionResponse` parts alongside server tools.
+
+### Delegation and inline usage
+Remote-tool skills can be activated at the buffer level, invoked inline with `@google-search`, or assigned to a subagent via `spawn_subagent` and `delegate_tasks_to_subagents`:
+
+```lisp
+(delegate_tasks_to_subagents
+ :tasks [(:buffer_name "*web-search*"
+          :presets ["google-search"]
+          :instructions "Find the latest release notes and cite the official announcement.")])
+```
+
+Because `submit_task_result` is disabled in this mode, the delegated subagent replies in plain text and completes through post-response handling. Mid-turn activation through `use_skill` is rejected for skills with `disable-local-tools: true`, as `use_skill` updates local tool scopes within an active turn rather than switching wire-level server schemas.
+
 ## Bot mode (Grok bot pattern)
 
 Bot mode provides persistent conversational specialist agents in dedicated buffers. The bot retains continuous dialogue context, loaded toolsets, and project state across multiple user interaction turns.
