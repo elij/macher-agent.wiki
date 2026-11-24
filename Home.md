@@ -14,7 +14,7 @@ The Macher Agent cookbook provides a reference guide for multi-agent workflows, 
 `macher-agent` operates through global package installation and buffer-local minor mode activation:
 
 - `(macher-agent-install)`: Runs globally to register pipeline steps, finite-state machine integrations, and global lifecycle hooks.
-- `macher-agent-mode`: Enables session management buffer-locally. It wraps tools with persistent Virtual File System contexts and enforces tool scoping. Attach it to `gptel-mode-hook`.
+- `macher-agent-mode`: Enables session management buffer-locally. It wraps tools with persistent Virtual File System contexts and enforces tool scoping. Enable or disable it explicitly from `gptel-mode-hook` based on `gptel-mode`.
 
 ## Cookbook patterns
 
@@ -46,7 +46,6 @@ The Macher Agent cookbook provides a reference guide for multi-agent workflows, 
 - Subagent user interface pop-ups (window hooks): Controls subagent display windows through custom hooks. Supports bottom window splits and posframe child frame overlays.
 - Inline LaTeX rendering (ratex.el): Parses mathematical formulas and displays graphical previews in real time. Refreshes rendered equations when responses stream into buffers.
 - Auto-resuming saved conversations: Restores `gptel-mode` and `macher-agent-mode` sessions automatically when opening saved files containing model local variables.
-- Interactive thought injection (/btw steering): Queues guidance while an agent executes background tasks. Injects user overrides into directives before subsequent evaluation turns.
 - Context rewinding and branching (/rewind): Branches chat sessions into isolated buffers or rewinds conversation trees to previous checkpoints using `macher-agent-branch-chat`.
 
 ### Part 4: Architecture, hooks, and integrations

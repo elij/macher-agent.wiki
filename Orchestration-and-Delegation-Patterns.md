@@ -30,7 +30,7 @@ Each task payload passes through the following pipeline steps:
 2. `macher-agent-a2a-pipe--acquire-target`: Acquires existing subagent buffers or creates new ones from preset specifications, cloning the parent Virtual File System context.
 3. `macher-agent-a2a-pipe--register-ownership`: Maps task identifiers and registers child buffers in global and workspace ownership registries.
 4. `macher-agent-a2a-pipe--route-instructions`: Routes instruction text to target buffers or wakes suspended agent callbacks.
-5. `macher-agent-a2a-pipe--bind-closure`: Registers a point-to-point callback closure in `macher-agent--pending-callbacks` and manages result aggregation.
+5. `macher-agent-a2a-pipe--bind-closure`: Registers a point-to-point callback closure in `macher-agent-pending-callbacks` and manages result aggregation.
 6. `macher-agent-a2a-pipe--transmit`: Transmits the request through `gptel-send` or executes staged wake callbacks.
 
 Task submission instructions are embedded in the tool description of `submit_task_result`. They are not hardcoded inside pipeline functions. When a subagent completes work by calling `submit_task_result`, the registered callback executes through `macher-agent-a2a-dispatch`. It returns results to the orchestrator.
@@ -77,9 +77,9 @@ These specialists maintain continuous history, warm caches, loaded tools, and di
 Resident bot mode creates long-lived, named specialist buffers. Each bot operates with:
 1. **Dedicated profile and persona**: Configured with specific skill presets (`SKILL.md`), tailored system prompts (`gptel-system-prompt`), and scoped toolsets.
 2. **Persistent local context**: Retains its own Virtual File System context and session history across multiple discrete requests.
-3. **Event-driven message suspension**: When idle, the specialist bot calls `wait_for_message`. This suspends execution and registers the bot buffer name in `macher-agent--pending-callbacks`.
+3. **Event-driven message suspension**: When idle, the specialist bot calls `wait_for_message`. This suspends execution and registers the bot buffer name in `macher-agent-pending-callbacks`.
 4. **Point-to-point dispatch without reaping**: Callers dispatch tasks to the resident bot using `send_message`. When the message arrives, `macher-agent-a2a-pipe--route-instructions` detects the waiting callback. It wakes the suspended bot with the new instructions. The runtime retains the buffer after execution.
-5. **Bidirectional routing stack**: The specialist bot manages incoming requests using the buffer-local routing stack (`macher-agent--routing-stack`). Calling `submit_task_result` pops the top routing frame. It transmits an `ARTIFACT_UPDATE` payload back to the caller. The bot then awaits the next message.
+5. **Bidirectional routing stack**: The specialist bot manages incoming requests using the buffer-local routing stack (`macher-agent-routing-stack`). Calling `submit_task_result` pops the top routing frame. It transmits an `ARTIFACT_UPDATE` payload back to the caller. The bot then awaits the next message.
 
 ### Resident bot lifecycle and tool interaction
 
@@ -148,20 +148,19 @@ Programmatically, resident specialist bots are created and managed using Emacs L
   (let ((buf (macher-agent-add-subagent name (list preset) (current-buffer))))
     (with-current-buffer buf
       ;; Mark as persistent resident buffer (prevent auto-reaping)
-      (setq-local macher-agent--is-background t)
-      (setq-local macher-agent--is-ephemeral nil)
-      (setq-local macher-agent--ready-to-reap nil))
+      (setq-local macher-agent-explicitly-persistent t)
+      (setq-local macher-agent-is-ephemeral nil)
+      (setq-local macher-agent-ready-to-reap nil))
     buf))
 
 ;; Step 2: Send a message to a resident specialist and handle the response
 (defun my-send-task-to-specialist (specialist-buf-name instructions callback)
   "Dispatch INSTRUCTIONS to SPECIALIST-BUF-NAME and invoke CALLBACK with the result."
-  (let* ((task-id (format "task-%s" (macher-agent--generate-uuid)))
+  (let* ((task-id (format "task-%s" (macher-agent-generate-uuid)))
          (payload (macher-agent-make-a2a-payload
                    :type 'SEND_MESSAGE
                    :task-id task-id
                    :payload (list :instructions instructions)
-                   :message (list :instructions instructions)
                    :target specialist-buf-name
                    :metadata (list :buffer_name specialist-buf-name
                                    :background t
@@ -277,7 +276,7 @@ For example, code generation must finish before static analysis or test executio
 Wave 1 subagents are dispatched using `execute_subagents` to generate or modify code.
 
 Wave 2 subagents are spawned concurrently or immediately afterwards. They call `wait_for_vfs_semaphore` with a targeted resource path.
-`wait_for_vfs_semaphore` registers a change notification listener closure in `macher-agent--pending-callbacks` for the monitored resource.
+`wait_for_vfs_semaphore` registers a change notification listener closure in `macher-agent-pending-callbacks` and `macher-agent-vfs-callbacks` for the monitored resource.
 When Wave 1 updates the target resource in the Virtual File System, the notification triggers. It executes the pending callback with updated content and resumes Wave 2 execution.
 
 ```lisp
@@ -340,7 +339,7 @@ In decentralised agent architectures, independent specialist workers need to coo
 Specialist agents communicate laterally through two complementary mechanisms:
 
 1. **Direct message passing**: Agents send messages to resident specialist buffers using `send_message`. Target bots waiting on `wait_for_message` are woken immediately with the delivered payload.
-2. **Shared state synchronisation**: Workers write intermediate artefacts, configuration schemas, or shared state to workspace files using `write_file_in_workspace`. Peer agents coordinate access using `wait_for_vfs_semaphore`. This registers a change notification listener in `macher-agent--pending-callbacks` for the monitored path. When the resource changes in the Virtual File System, the notification triggers. It executes the pending callback directly, resuming the waiting agent.
+2. **Shared state synchronisation**: Workers write intermediate artefacts, configuration schemas, or shared state to workspace files using `write_file_in_workspace`. Peer agents coordinate access using `wait_for_vfs_semaphore`. This registers a change notification listener in `macher-agent-pending-callbacks` and `macher-agent-vfs-callbacks` for the monitored path. When the resource changes in the Virtual File System, the notification triggers. It executes the pending callback directly, resuming the waiting agent.
 
 ```lisp
 ;; Peer worker 1 writes intermediate result to the Virtual File System
@@ -375,7 +374,7 @@ An active agent nearing context saturation writes a summary of current progress,
 
 ### Programmatic execution
 Programmatically, context handoff creates a new subagent buffer through `macher-agent-add-subagent`.
-The expiring buffer sets its buffer-local variable `macher-agent--ready-to-reap` to `t`.
+The expiring buffer sets its buffer-local variable `macher-agent-ready-to-reap` to `t`.
 It then registers `macher-agent-post-response-reaper` in `gptel-post-response-functions`.
 This hook cleans up the expiring buffer after the current response cycle completes.
 
@@ -383,7 +382,7 @@ This hook cleans up the expiring buffer after the current response cycle complet
 (defun perform-context-handoff (current-buf new-buf-name root context)
   (let ((next-buf (macher-agent-add-subagent new-buf-name nil (current-buffer) root context)))
     (with-current-buffer current-buf
-      (setq-local macher-agent--ready-to-reap t)
+      (setq-local macher-agent-ready-to-reap t)
       (add-hook 'gptel-post-response-functions #'macher-agent-post-response-reaper nil t))
     next-buf))
 ```

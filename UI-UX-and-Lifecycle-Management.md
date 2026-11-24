@@ -83,6 +83,11 @@ The posframe approach displays floating child frames in the bottom-left corner o
       (setq my-macher-popup-counter 0))))
 
 (setq macher-agent-display-subagent-fn #'my-macher-show-child-frame)
+(add-hook 'macher-agent-actor-reap-hook
+          (lambda (actor-ids)
+            (dolist (id actor-ids)
+              (when (get-buffer id)
+                (my-macher-hide-child-frame id)))))
 ```
 
 ## Inline LaTeX rendering (ratex.el)

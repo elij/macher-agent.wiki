@@ -10,7 +10,7 @@ Programmatic tool calling (PTC) resolves this bottleneck. The agent constructs a
 ### Setup in SKILL.md
 Agent skills defined in `SKILL.md` register permitted tool primitives by declaring `ptc-primitives` in their YAML frontmatter header. Frontmatter properties are extracted during skill initialisation and persisted into `gptel--known-presets`.
 
-When PTC primitives are active, `macher-agent-sandbox-append-ptc-directive` appends PTC prompt hints to directives. This guides the agent to use `ptc_execution`. Frontmatter can also specify a `boot-directive`. This is stored in `gptel--known-presets` and set as `macher-agent--boot-directive`.
+When PTC primitives are active, `macher-agent-sandbox-append-ptc-to-transmission` appends PTC prompt hints to directives. This guides the agent to use `ptc_execution`. Frontmatter can also specify a `boot-directive`. This is stored in `gptel--known-presets` and set as `macher-agent-boot-directive`.
 
 PTC tool use is described in the language model system directive:
 
@@ -53,9 +53,9 @@ For use cases that involve interacting with tools from elisp, a detached sandbox
   "Dispatch the task delegation script and tear down the proxy root when finished."
   (interactive)
   (message "Delegation script dispatched to ephemeral background buffer...")
-  (macher-agent-execute-detached-ptc (:reap t
-                                      :presets '(macher-agent-plan)
-                                      :primitives '(spawn-subagent delegate-tasks-to-subagents))
+  (macher-agent-sandbox-execute-detached-ptc (:reap t
+                                              :presets '(macher-agent-plan)
+                                              :primitives '(spawn-subagent delegate-tasks-to-subagents))
     (let* ((agent1 (spawn-subagent "agent1" '("macher-agent-worker")))
            (agent2 (spawn-subagent "agent2" '("macher-agent-worker")))
            (results (delegate-tasks-to-subagents
@@ -135,32 +135,32 @@ The recursive chain executes through sequential asynchronous continuations. Flat
 Language models frequently introduce subtle arithmetic errors or hallucinate results when performing complex numerical calculations, precise string manipulation, or algorithmic transformations purely through token prediction. Program-aided language models (PAL) separate non-deterministic reasoning from deterministic calculation. Reasoning logic is expressed as executable code, which is dispatched to an isolated sandbox tool to compute exact outputs.
 
 ### Emacs Lisp evaluation tool
-The Emacs Lisp evaluation tool executes code using `macher-agent-ptc-execution-tool`, capturing output or errors. The `ptc_execution` tool is the standard tool for PAL and is bundled directly with `macher-agent`:
+The Emacs Lisp evaluation tool executes code using `macher-agent-ptc-execution-tool`, capturing output or errors. The `ptc_execution` tool is the standard tool for PAL and is bundled with `macher-agent-sandbox`:
 
 ```elisp
 (setq macher-agent-ptc-execution-tool
       (gptel-make-tool
        :name "ptc_execution"
-       :description "Execute an Emacs Lisp orchestration script. Use this to orchestrate multiple tools, spawn sub-agents, and handle complex asynchronous workflows in a single step."
+       :description "Execute an Emacs Lisp orchestration script."
        :category "execution"
        :include nil
-       :args '((:name "script" :type "string" :description "The Emacs Lisp script to execute. Use standard let*, mapcar, dolist, and permitted tool primitives."))
+       :args '((:name "script" :type "string" :description "The Emacs Lisp script to execute."))
        :async t
        :function (lambda (callback script)
-                   (funcall (get 'macher-agent-ptc-execution-tool 'ptc-function)
-                            script
-                            macher-agent--persistent-context
-                            callback))))
-
-(put 'macher-agent-ptc-execution-tool 'ptc-function
-     (lambda (script context callback)
-       (macher-agent-execute-ptc-script
-        script
-        context
-        (current-buffer)
-        callback
-        callback
-        (plist-get (gptel-fsm-info (macher-agent-get-active-fsm)) :ptc-primitives))))
+                   (let* ((fsm (macher-agent-get-active-fsm))
+                          (info (when fsm (ignore-errors (gptel-fsm-info fsm))))
+                          (primitives (when info (plist-get info :ptc-primitives)))
+                          (origin-buf (or (when info (plist-get info :buffer))
+                                          (current-buffer)))
+                          (ctx (or (macher-agent-resolve-context origin-buf)
+                                   (bound-and-true-p macher-agent-persistent-context))))
+                     (macher-agent-sandbox-execute-ptc-script
+                      script
+                      ctx
+                      origin-buf
+                      callback
+                      callback
+                      primitives)))))
 ```
 
 ### External runtime evaluation tool (Deno example)
@@ -364,7 +364,7 @@ Agents require diverse capabilities across long-running sessions. However, loadi
 The `use_skill` tool resolves this limitation. It provides the agent with a catalogue of available skills for dynamic activation of specialised presets. The agent completes the domain task using focused toolsets and ensures automatic restoration of its baseline profile upon completion.
 
 ### Dynamic skill directive injection
-When the `use_skill` tool is enabled agents have an awareness of all the available skills. When a prompt requiress one of these skills they are able to apply the skill (preset) and have the directive/tools applied allowing them to operate in that persona.
+When the `use_skill` tool is enabled agents have an awareness of all the available skills. When a prompt requires one of these skills they are able to apply the skill (preset) and have the directive/tools applied allowing them to operate in that persona.
 
 ### Interactive usage
 Interactive invocation of the `use_skill` tool occurs when the agent encounters tasks outside its active domain. The tool accepts the requested skill name and optional instructions.
@@ -406,9 +406,9 @@ You answer factual, current, and external queries using Gemini's built-in Google
 ```
 
 ### Execution and isolation behaviour
-1. Buffer activation via `macher-agent-use-skill` sets `gptel--request-params`, clears `gptel-tools`, and enables `macher-agent--disable-local-tools` in the buffer. Hot-editing `SKILL.md` in the Virtual File System updates the active request parameters on live state machines, and removing `disable-local-tools` restores local tool resolution on the next turn.
+1. Buffer activation via `macher-agent-use-skill` sets `gptel--request-params`, clears `gptel-tools`, and enables `macher-agent-disable-local-tools` in the buffer. Hot-editing `SKILL.md` in the Virtual File System updates the active request parameters on live state machines, and removing `disable-local-tools` restores local tool resolution on the next turn.
 2. Inline invocation via `@google-search` isolates the override to the outgoing transmission buffer and finite-state machine, leaving the main chat buffer's `gptel-backend`, `gptel-model`, `gptel-tools`, and `gptel--request-params` unchanged.
-3. Prior local tool blocks in the wire buffer are flattened into plain text by `macher-agent--flatten-wire-tool-regions` and `macher-agent--sanitize-prompts-for-toolless` so the remote backend does not receive local `functionCall` or `functionResponse` parts alongside server tools.
+3. Prior local tool blocks in the wire buffer are flattened into plain text by `macher-agent--flatten-prompt-tool-regions` and `macher-agent-sanitize-prompts-for-toolless` so the remote backend does not receive local `functionCall` or `functionResponse` parts alongside server tools.
 
 ### Delegation and inline usage
 Remote-tool skills can be activated at the buffer level, invoked inline with `@google-search`, or assigned to a subagent via `spawn_subagent` and `delegate_tasks_to_subagents`:
