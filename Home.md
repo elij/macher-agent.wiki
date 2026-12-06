@@ -31,7 +31,7 @@ The Macher Agent cookbook provides a reference guide for multi-agent workflows, 
 
 ### Part 2: Advanced agentic patterns
 
-- Programmatic tool calling (PTC): Executes multi-step tool scripts inside an isolated Emacs Lisp evaluation sandbox. Completes complex loops and transformations within a single turn.
+- Programmatic tool calling (PTC) and PTC-only mode: Executes multi-step tool scripts inside an isolated Emacs Lisp evaluation sandbox, with optional global PTC-only mode (`macher-agent-sandbox-ptc-only`) exposing only `ptc_execution` alongside on-demand tool discovery.
 - Recursive agent swarms: Executes linear recursive chains across asynchronous subagents. Each node computes intermediate state and delegates downstream.
 - Sandboxed compute (PAL - program-aided language models): Separates non-deterministic reasoning from exact calculation. Evaluates code in an isolated sandbox to compute verified outputs.
 - Self-evolving agent: Enables orchestrator agents to write new skill definitions directly to the Virtual File System. Spawns specialised subagents with dynamic capabilities.
@@ -55,5 +55,5 @@ The Macher Agent cookbook provides a reference guide for multi-agent workflows, 
 - Plug-in model and pipeline registry: Extends agent capabilities by registering custom functions into named pipelines with explicit priority ordering.
 - Instrumenting the tool lifecycle hooks: Monitors task completion and Virtual File System mutations using `macher-agent-task-flush-hook` and `macher-agent-context-mutated-hook`.
 - Point-to-point Agent-to-Agent architecture: Coordinates agents through direct callback bindings (`macher-agent-a2a-dispatch`), eliminating intermediate message brokers.
-- Tool call caching and context pruning: Mitigates context inflation through duplicate tool deduplication and model-specific character limits (`macher-agent-max-context-chars`).
+- Tool call caching and context pruning: Mitigates context inflation through duplicate tool deduplication, per-model `:context-window` snip budgets, and API-reported token utilisation with `inspect_context` and `edit_context`.
 - Evaluations: Scores model outputs using language model as a judge evaluation rubrics in batch or interactive mode.

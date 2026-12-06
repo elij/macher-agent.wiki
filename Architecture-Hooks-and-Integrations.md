@@ -43,7 +43,7 @@ In Emacs, `gptel`, `macher`, and `macher-agent` translate these patterns into id
 
 |Claude Code command|gptel, Macher, and macher-agent implementation                                      |
 |-------------------|------------------------------------------------------------------------------------|
-|`/compact`         |`packages/macher-agent-skills` (`commands/compact.md`)                              |
+|`/compact`         |`packages/macher-agent-wire` (`commands/compact.md`)                                |
 |`/plan`            |`packages/macher-agent-skills` (`skills/macher-agent-plan/SKILL.md`)                |
 |`/btw`             |`M-x gptel-send`                                                                    |
 |`/rewind`          |`gptel-org-branching-context`, `M-x macher-agent-branch-chat`, `M-x diff-apply-hunk`|
@@ -221,15 +221,16 @@ If absent, the boot directive is injected for that initial request only. This pr
 
 ### Problem statement
 Long-running agent sessions frequently suffer from context rot and excessive token expenditure caused by repeated identical tool calls and context growth.
-In `macher-agent`, context inflation is mitigated at two levels: duplicate tool call deduplication and overall context size limits.
-Configuring these thresholds prevents redundant payload generation, saves tokens, and ensures prompt size stays strictly within model context windows.
+In `macher-agent`, context inflation is mitigated through duplicate tool call deduplication, per-model `:context-window` character clipping, and agent-driven context editing (`inspect_context` and `edit_context`) backed by API-reported token usage.
 
 ### Context management settings
 
-| Custom variable | Default value | Purpose |
+| Custom variable or model property | Default value | Purpose |
 | --- | --- | --- |
-| **`macher-agent-max-duplicate-tools`** | `2` | Maximum number of identical tool invocations retained in conversation history before pruning duplicate outputs. |
-| **`macher-agent-max-context-chars`** | `'((nil . 2000000))` | Association list mapping model symbols (or `nil` fallback) to integer character limits for context history. |
+| `macher-agent-max-duplicate-tools` | `2` | Maximum number of identical tool invocations retained in conversation history before pruning duplicate outputs. |
+| `:context-window` (model symbol property) | Provider metadata | Model context window in thousands of tokens (for example `200` for 200,000 tokens or `32.768` for local 32k models). |
+| `macher-agent-chars-per-token` | `4` | Approximate characters per token used to convert a model's `:context-window` into a character snip limit. |
+| `macher-agent-default-snip-chars` | `2000000` | Fallback character snip limit used only when the active model symbol has no positive numeric `:context-window` property. |
 
 ### Explanation of pruning mechanisms
 
@@ -239,25 +240,23 @@ Setting `macher-agent-max-duplicate-tools` caps how many repeated tool outputs a
 Once the threshold is reached, older identical tool call pairs are pruned. This retains only the most recent execution results needed for task completion.
 These filters operate exclusively on the sent payload and not the active buffer.
 
-#### Context character clipping (`macher-agent-max-context-chars`)
+#### Context clipping from per-model `:context-window`
+Rather than maintaining a separate character-limit table, `macher-agent` derives snip boundaries directly from `gptel`'s per-model `:context-window` property (in thousands of tokens).
+`macher-agent-get-context-window-tokens` resolves the model's token window, and `macher-agent-get-context-window-chars` multiplies it by `macher-agent-chars-per-token` (falling back to `macher-agent-default-snip-chars` only when `:context-window` is unset).
+Prior to network transmission, `macher-agent-wire` and `macher-agent-zero-mem` use this character limit to advance the wire truncation horizon at turn boundaries while leaving the user-facing chat buffer intact.
 
-To protect against context overflow when reading large files or running high-output shell commands, `macher-agent-max-context-chars` establishes model-specific character limits.
-The variable is structured as an association list mapping model symbols (or `nil` as a fallback) to integer character limits.
-
-The resolution helper `macher-agent-get-max-context-chars` determines the applicable character limit for the current model. It inspects `gptel-model` and looks up the matching entry in `macher-agent-max-context-chars`.
-If no explicit model entry matches, it falls back to the `nil` key value.
-Prior to network transmission, `macher-agent-zero-mem-truncate-buffer` uses this resolved limit to truncate older intermediate tool outputs safely at turn boundaries.
+#### API-reported utilisation and self-compaction
+When `macher-agent-wire` is active, it captures single-call API token feedback (`:input`, `:cached`, and `:output`) on `TPRE` and `DONE` transitions and compares the total against `macher-agent-get-context-window-tokens`.
+The agent receives an ephemeral context signal (`[context: used/window tokens (pct%), N turns, M chars in tool steps]`) and can prune tool outputs, compact turn ranges, or replace the entire buffer using `inspect_context`, `edit_context`, and `/compact`.
 
 ### Configuration example
 
-You can customise these parameters globally in your Emacs configuration or on a per-workspace basis:
+Built-in `gptel` models already carry `:context-window` metadata. For custom or local models, attach `:context-window` directly to the model definition:
 
 ```elisp
 (setq macher-agent-max-duplicate-tools 2)
-(setq macher-agent-max-context-chars
-      '((gwen3.8-35b . 500000)
-        (gemini-4-neon . 1000000)
-        (nil . 2000000)))
+(gptel-make-openai "llama-swap"
+  :models '((qwen-35b :capabilities (tool-use json) :context-window 32.768)))
 ```
 
 ## Evaluations

@@ -65,6 +65,32 @@ For use cases that involve interacting with tools from elisp, a detached sandbox
       results)))
 ```
 
+### PTC-only mode
+
+Instead of declaring individual tool schemas alongside `ptc_execution`, global PTC-only mode exposes only `ptc_execution` to the model while converting every other enabled tool for the turn (including auto-injected tools) into an allow-listed Emacs Lisp function inside the PTC sandbox.
+
+Enable PTC-only mode globally with `macher-agent-sandbox-ptc-only`:
+
+```elisp
+(setq macher-agent-sandbox-ptc-only t)
+```
+
+When `macher-agent-sandbox-ptc-only` is non-nil:
+
+- `macher-agent-sandbox-apply-ptc-only-to-transmission` strips all non-PTC tools from the outgoing tool list and appends a compact PTC-only directive instructing the model to discover tools on demand.
+- Inside `ptc_execution`, the agent inspects available tools with `(list-ptc-tools)` (which returns canonical hyphenated function names and short descriptions) and loads full parameter signatures and calling rules on demand with `(describe-ptc-tool "function-name")` or `(describe-ptc-tool '("fn1" "fn2"))`. Because the enabled tool set can change between turns as skills activate or deactivate, schemas are queried dynamically rather than sent upfront on every turn.
+- Skills that set `disable-local-tools: true` (such as provider-hosted remote search skills) keep local tools disabled and omit `ptc_execution` even when `macher-agent-sandbox-ptc-only` is enabled.
+- Script execution yields cooperatively to the Emacs event loop when `macher-agent-sandbox-async-yield` is non-nil (default `t`), bounded by `macher-agent-sandbox-time-slice-seconds` (`0.015` seconds per slice) and `macher-agent-sandbox-max-cpu-seconds` (`30.0` seconds cumulative interpreter CPU time, excluding asynchronous tool waits).
+- Running `gptel-abort` during an active `ptc_execution` call cancels pending cooperative-yield timers, prevents late asynchronous child tool callbacks from writing stale results or advancing the finite-state machine, cleans up temporary sandbox buffers, aborts active child subagents spawned by the context, and transitions the request to `ABRT`.
+
+Example discovery and invocation inside a single `ptc_execution` script:
+
+```elisp
+(let* ((available (list-ptc-tools))
+       (schema (describe-ptc-tool '("inspect-context" "edit-context"))))
+  (list :available available :schema schema))
+```
+
 ## Recursive agent swarms
 
 ### Problem statement
