@@ -25,8 +25,8 @@ Call `M-x macher-agent-initialize-skills` after adding or editing user skill dir
 | `skill-creator` | `@skill-creator` | Discovers existing presets/tools and authors just-in-time (JIT) `SKILL.md` files or tools |
 | `tool-creator` | `@tool-creator` | Creates, edits, and statically verifies workspace-local Elisp tools |
 | `skill-converter` | `@skill-converter` | Converts Claude-style skills and scripts into `macher-agent` format |
-| `context-manager` | `@context-manager` / `M-x macher-agent-use-skill` | Autonomous wire context pruning and compaction policy (`inspect_context`, `edit_context`) bundled in `macher-agent-wire` |
-| `compact` | `@compact` | One-shot command that condenses completed turns via `edit_context` without modifying the visible chat buffer (bundled in `macher-agent-wire`) |
+| `context-manager` | `@context-manager` / `M-x macher-agent-use-skill` | Autonomous context pruning and compaction policy (`inspect_context`, `edit_context`: partial pruning updates only the shadow wire buffer and Zero-Mem; `replace_all` replaces both chat and wire buffers) bundled in `macher-agent-wire` |
+| `compact` | `@compact` | One-shot command that compacts the conversation via `edit_context` (`replace_all`), replacing both the shadow wire buffer and the user-facing chat buffer in one undoable step (preserving Org headers, Markdown `Local Variables:` footers, and unsent trailing drafts) and clearing Zero-Mem so saved `.org`/`.md` files persist the compacted session (bundled in `macher-agent-wire`) |
 | `inkscape-multipage-presentation` | `@inkscape-multipage-presentation` | Native Inkscape multi-page SVG authoring |
 
 ### Bundled allow-listed CLI tools (`macher-agent-skills` & `macher-agent-vfs`)

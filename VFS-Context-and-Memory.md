@@ -57,7 +57,7 @@ When `macher-agent-wire` is installed and the boolean `defcustom` `macher-agent-
 
 - Your visible chat buffer stays clean and readable: you can set `(setq gptel-include-tool-results nil)` and `(setq gptel-include-reasoning nil)` (or any `gptel` display setting) without losing tool call history on the wire.
 - Every request lifecycle (`INIT` → `WAIT` in `gptel`'s request state machine), tool call, tool result, and reasoning trace is faithfully replayed to the model from the shadow wire buffer.
-- Context edits, pruning, and `@compact` summaries rewrite the shadow wire buffer without mutating or deleting anything in your user-facing chat transcript.
+- Partial context edits (`drop_turns`, `drop_tool_steps`, `drop_current_tool_steps`, `compact_turns`) rewrite only the shadow wire buffer (and Zero-Mem) without mutating your user-facing chat transcript. Full compaction (`replace_all` / `@compact`) replaces **both** the shadow wire buffer and the user-facing chat buffer (in a single undoable step, preserving Org headers, Markdown `Local Variables:` footers, and any unsent trailing user draft) so saved `.org`/`.md` sessions persist the compacted conversation.
 
 ### Inspecting and clearing the wire buffer
 
@@ -66,13 +66,13 @@ When `macher-agent-wire` is installed and the boolean `defcustom` `macher-agent-
 
 ### Compacting and editing context (`@compact`, `inspect_context`, `edit_context`)
 
-Long sessions can prune or summarise wire history on demand without touching your visible buffer:
+Long sessions can prune wire history invisibly or compact the entire session in place on demand:
 
-- **Manual one-shot compaction**: send `@compact` in your chat buffer (e.g. `### @compact` in Markdown `gptel` buffers). The bundled `compact` command condenses the conversation into a concise summary via `edit_context` (`replace_all`).
-- **Autonomous context management**: attach the bundled `context-manager` skill persistently with `M-x macher-agent-use-skill RET context-manager` (or mention `@context-manager` inline on a turn), which equips the agent with `inspect_context` and `edit_context` to prune turns as usage grows.
+- **Manual one-shot compaction**: send `@compact` in your chat buffer (e.g. `### @compact` in Markdown `gptel` buffers). The bundled `compact` command condenses the conversation into a concise summary via `edit_context` (`replace_all`), replacing **both** the shadow wire buffer and the user-facing chat buffer (preserving Org headers, Markdown `Local Variables:` footers, and any unsent trailing user draft in a single undo step; falls back to wire-only if the chat buffer is read-only) and clearing Zero-Mem so saved `.org`/`.md` files persist the compacted session.
+- **Autonomous context management**: attach the bundled `context-manager` skill persistently with `M-x macher-agent-use-skill RET context-manager` (or mention `@context-manager` inline on a turn), which equips the agent with `inspect_context` and `edit_context` to prune turns as usage grows — partial pruning (`drop_turns`, `drop_tool_steps`, `drop_current_tool_steps`, `compact_turns`) updates only the shadow wire buffer and Zero-Mem, leaving your visible chat buffer untouched.
 
 ```markdown
-<!-- One-shot manual compaction in chat (replaces full wire history with one summary): -->
+<!-- One-shot manual compaction in chat (replaces both chat buffer and wire history with one summary, undoable in one step): -->
 ### @compact
 
 <!-- Or attach context-manager persistently via M-x macher-agent-use-skill RET context-manager
@@ -82,13 +82,13 @@ Long sessions can prune or summarise wire history on demand without touching you
 
 `inspect_context` reports completed turn IDs (and any standalone `gap:N` spans), sizes, tool-step character counts, previews, and budget usage. `edit_context` supports five parameters:
 
-| Parameter | Type | Effect (applied to wire + Zero-Mem on turn completion) |
+| Parameter | Type | Effect (applied on turn completion) |
 | --- | --- | --- |
-| `drop_turns` | `[int]` or `["gap:N"]` | Remove completed turns completely by integer turn ID (or standalone `"gap:N"` span IDs reported by `inspect_context`). |
-| `drop_tool_steps` | `[int]` | Remove verbose tool traces from completed turns while keeping user prompts and final replies (turns with tool steps but no final reply get a compact `"[Tool-step trace pruned]"` placeholder). |
-| `compact_turns` | `{"from_turn": N, "to_turn": M, "summary": "..."}` | Replace a contiguous range of completed turns (including interleaved gaps) with one User/Assistant summary pair (in PTC Elisp, pass a plist `'(:from_turn N :to_turn M :summary "...")`). |
-| `replace_all` | `string` | Replace the entire wire conversation with a single distilled summary (cannot combine with partial edits). |
-| `drop_current_tool_steps` | `boolean` | Prune the active turn's tool trace once it finishes (cannot combine with `replace_all`). |
+| `drop_turns` | `[int]` or `["gap:N"]` | **Wire + Zero-Mem only (chat buffer untouched):** remove completed turns completely by integer turn ID (or standalone `"gap:N"` span IDs reported by `inspect_context`). |
+| `drop_tool_steps` | `[int]` | **Wire + Zero-Mem only (chat buffer untouched):** remove verbose tool traces from completed turns while keeping user prompts and final replies (turns with tool steps but no final reply get a compact `"[Tool-step trace pruned]"` placeholder). |
+| `compact_turns` | `{"from_turn": N, "to_turn": M, "summary": "..."}` | **Wire + Zero-Mem only (chat buffer untouched):** replace a contiguous range of completed turns (including interleaved gaps) with one User/Assistant summary pair (in PTC Elisp, pass a plist `'(:from_turn N :to_turn M :summary "...")`). |
+| `replace_all` | `string` | **Chat buffer + wire + Zero-Mem:** replace both the shadow wire buffer and the user-facing chat buffer with a single distilled summary (preserving Org headers, Markdown `Local Variables:` footers, and any unsent trailing user draft in a single undo step; falls back to wire-only if the chat buffer is read-only) and clear Zero-Mem so saved `.org`/`.md` sessions persist the compacted state (cannot combine with partial edits). |
+| `drop_current_tool_steps` | `boolean` | **Wire + Zero-Mem only (chat buffer untouched):** prune the active turn's tool trace once it finishes (cannot combine with `replace_all`). |
 
 ### API-reported utilisation signal
 
@@ -133,7 +133,7 @@ When a long session exceeds its `:context-window` snip boundary, `macher-agent-w
 `macher-agent-wire` and `macher-agent-zero-mem` enforce a strict distinction between **horizon rollover** and **explicit deletion**:
 
 - **Rolled behind the event horizon**: older turns clipped by `:context-window` stay searchable through `search_conversation_history` (and `search_parent_conversation_history` for children).
-- **Explicitly pruned or replaced**: turns removed with `edit_context` (`drop_turns`, `drop_tool_steps`, `drop_current_tool_steps`, `compact_turns`, or `replace_all` / `@compact`) are purged everywhere — from the shadow wire buffer **and** from Zero-Mem (including parent-history recall) — so forgotten secrets or superseded context never leak back into search results.
+- **Explicitly pruned or replaced**: partial edits (`drop_turns`, `drop_tool_steps`, `drop_current_tool_steps`, `compact_turns`) purge removed content from the shadow wire buffer and Zero-Mem (including parent-history recall) while leaving your visible chat buffer untouched. Full compaction (`replace_all` / `@compact`) purges the shadow wire buffer, clears Zero-Mem, **and** replaces the user-facing chat buffer (preserving Org headers, Markdown `Local Variables:` footers, and any unsent trailing user draft in a single undo step) so saved `.org`/`.md` sessions persist the compacted conversation and forgotten secrets or superseded context never leak back into search results.
 
 ### Zero-Mem configuration & reset
 
