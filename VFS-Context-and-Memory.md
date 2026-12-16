@@ -13,24 +13,37 @@ Every agent workspace runs against an in-memory Copy-on-Write (CoW) Virtual File
 ### Multi-agent isolation and merging
 
 - **Cloned child layers**: when you spawn or delegate to subagents, each worker inherits an immutable snapshot of its parent's VFS layer. Concurrent workers can edit files independently without clobbering each other.
-- **Automatic merge & conflict detection**: when a subagent calls `submit_task_result`, its delta merges into the parent context. If two workers modified the same path incompatibly, or if a file changed out-of-band on disk since baseline capture, the entry is flagged as a conflict rather than silently overwritten.
-- **Peer VFS synchronisation**: sending a peer message (`send_message` / `wait_for_message`) or triggering a semaphore (`wait_for_vfs_semaphore`) synchronises peer edits without overwriting local uncommitted changes.
+- **Automatic merge & conflict detection**: when a subagent calls `submit_task_result`, its delta merges into the parent context. If two workers modified the same path incompatibly, or if a file changed out-of-band on disk since baseline capture, `macher-agent-vfs` logs a warning to `*Messages*`, flags the entry with `:conflict t` (retaining the child edit against the refreshed disk/buffer baseline), and keeps it marked dirty for review.
+  - **Inspecting and resolving conflicts**: run `M-x macher-agent-vfs-diff-review` to inspect the conflicted diff against the live baseline, then selectively apply hunks (`M-x diff-apply-hunk` / `M-x macher-agent-vfs-apply-patch`), ask the agent to re-edit the path (any new edit clears `:conflict`), or reset the VFS with `M-x macher-agent-clear-context`. For virtual Emacs buffers, `(macher-agent-vfs-apply-virtual-buffers)` skips conflicted entries until resolved.
+- **Peer VFS synchronisation & path watchers**: sending a peer message (`send_message` / `wait_for_message`) synchronises the sender's staged edits into the receiver's VFS (`:peer` origin) without overwriting local uncommitted changes. Separately, `wait_for_vfs_semaphore` watches a target VFS path and wakes the waiting agent with the newly written content string when another agent mutates it (without modifying the waiter's own VFS layer). See [Subagents and Orchestration](https://github.com/elij/macher-agent/wiki/Subagents-and-Orchestration).
 
 ### Everyday VFS workflow
 
 | Action | Command |
 | --- | --- |
 | Review staged file & buffer diffs | `M-x macher-agent-vfs-diff-review` |
-| Apply reviewed patch back to disk | `M-x macher-agent-vfs-apply-patch` (run inside the `diff-mode` review buffer) |
+| Apply reviewed file patch back to disk | `M-x macher-agent-vfs-apply-patch` (switch into the `*macher-diff-patch:...*` `diff-mode` buffer first) |
 | Discard staged edits & reset to disk baseline | `M-x macher-agent-clear-context` |
-| Authorise an open Emacs buffer for agent reads/edits | `M-x macher-agent-vfs-add-buffer-to-scope` |
-| Enable workspace tracking outside a Git repo | `M-x macher-agent-force-enable` |
+| Authorise a non-file Emacs buffer for agent reads/edits | `M-x macher-agent-vfs-add-buffer-to-scope` |
+| Enable workspace tracking outside a Git repo | `M-x macher-agent-force-enable` (note: hydrated CLI tools below still require a Git repo) |
 
-> **Tip**: Because `macher-agent-vfs-diff-review` opens a standard Emacs `diff-mode` buffer, you can also apply or revert individual hunks with standard `diff-mode` commands such as `M-x diff-apply-hunk`.
+> **Tip**: Because `macher-agent-vfs-diff-review` opens standard Emacs `diff-mode` buffers, you can also apply or revert individual hunks with `M-x diff-apply-hunk` (or `C-u M-x diff-apply-hunk` to reverse a hunk). `macher-agent-vfs-apply-patch` applies physical file patches via `git apply` (or `patch`); it does not modify non-file Emacs buffers.
+
+### Scoping non-file Emacs buffers (`macher-agent-vfs-add-buffer-to-scope`)
+
+Workspace files on disk are accessible automatically via file tools, but non-file-backed Emacs buffers (such as `*scratch*` or `*eshell*`) are blocked by default for safety.
+
+1. Run `M-x macher-agent-vfs-add-buffer-to-scope` and select the buffer to authorise it for the current workspace context.
+2. The agent can then inspect or stage edits to that buffer using the VFS buffer tools (`list_buffers_in_workspace`, `read_buffer_in_workspace`, `write_buffer_in_workspace`, `multi_edit_buffer_in_workspace`, `commit_buffer`).
+3. Staged buffer edits never mutate the live Emacs buffer immediately: `M-x macher-agent-vfs-diff-review` renders them in a separate `*macher-buffer-patch:...*` diff buffer (alongside `*macher-diff-patch:...*` for files). Apply non-conflicting staged buffer edits into live buffers from Elisp with `(macher-agent-vfs-apply-virtual-buffers)`, or discard all staged file and buffer edits with `M-x macher-agent-clear-context`.
 
 ### Hydrated CLI tools and workspace search
 
-CLI tools built with `macher-agent-sandbox-make-cli-function` (including `search_in_workspace` powered by `rg`, plus bundled `cargo`, `git`, `make`, `uv`, `deno`, `lean`, and `wrangler` tools) automatically hydrate a temporary directory with the current VFS overlay (via `git` + `rsync`, bounded by `macher-agent-vfs-rsync-timeout`, default `60.0`s). This means tests, builds, and searches always see uncommitted VFS changes without mutating your real working tree. Commands running longer than `macher-agent-async-handoff-timeout` (`10.0`s) return `[ASYNC HANDOFF]` and push their final output back automatically.
+CLI tools built with `macher-agent-sandbox-make-cli-function` or `macher-agent-sandbox-run-cli` — including `search_in_workspace` (powered by `rg`) plus bundled `cargo`, `rustup`, `ruskel`, `make`, `deno`, `uv`, `lean`, and `wrangler` tools — automatically hydrate a temporary directory with the current VFS overlay (via `git` + `rsync`, requiring a Git-backed workspace and bounded by `macher-agent-vfs-rsync-timeout`, default `60.0`s). This means tests, builds, and searches always see uncommitted VFS changes without mutating your real working tree. Commands running longer than `macher-agent-async-handoff-timeout` (`10.0`s) return `[ASYNC HANDOFF]` and push their final output back automatically.
+
+Two bundled CLI tools behave differently by design:
+- **`rustc`**: runs read-only inspection queries directly with `:vfs nil` (no temporary copy, `15`s timeout).
+- **`git`**: runs read-only inspection commands and `pull` directly in the physical workspace root (`60`s timeout, no VFS hydration or 10s async handoff) and refuses to execute while the VFS has uncommitted changes covering git-tracked files.
 
 If you also use `macher-agent-sandbox-ptc-only`, enable `(setq macher-agent-vfs-elisp-shims-mode t)` so PTC scripts can read and write VFS paths using standard Emacs Lisp functions (`insert-file-contents`, `write-region`, `directory-files`, etc.). See [PTC and Advanced Workflows](https://github.com/elij/macher-agent/wiki/PTC-and-Advanced-Workflows#vfs-elisp-shims-macher-agent-vfs-elisp-shims-mode).
 
@@ -38,12 +51,12 @@ If you also use `macher-agent-sandbox-ptc-only`, enable `(setq macher-agent-vfs-
 
 ## Shadow Wire Buffer & Context Management (`macher-agent-wire`)
 
-When `macher-agent-wire` is installed and `macher-agent-wire-buffer-mode` is non-nil (default `t`), `macher-agent` maintains a hidden **shadow wire buffer** for each chat session within the active Emacs session.
+When `macher-agent-wire` is installed and the boolean `defcustom` `macher-agent-wire-buffer-mode` is non-nil (default `t`), `macher-agent` maintains a hidden **shadow wire buffer** for each chat session within the active Emacs session.
 
 ### Why a shadow wire buffer?
 
 - Your visible chat buffer stays clean and readable: you can set `(setq gptel-include-tool-results nil)` and `(setq gptel-include-reasoning nil)` (or any `gptel` display setting) without losing tool call history on the wire.
-- Every `INIT` → `WAIT` request payload, tool call, tool result, and reasoning trace is faithfully replayed to the model from the shadow wire buffer.
+- Every request lifecycle (`INIT` → `WAIT` in `gptel`'s request state machine), tool call, tool result, and reasoning trace is faithfully replayed to the model from the shadow wire buffer.
 - Context edits, pruning, and `@compact` summaries rewrite the shadow wire buffer without mutating or deleting anything in your user-facing chat transcript.
 
 ### Inspecting and clearing the wire buffer
@@ -55,58 +68,64 @@ When `macher-agent-wire` is installed and `macher-agent-wire-buffer-mode` is non
 
 Long sessions can prune or summarise wire history on demand without touching your visible buffer:
 
-- **Manual one-shot compaction**: send `### @compact` in your chat buffer. The bundled `compact` command condenses the conversation into a concise summary via `edit_context` (`replace_all`).
-- **Autonomous context management**: attach or invoke the `context-manager` skill (bundled in `macher-agent-wire`), which equips the agent with `inspect_context` and `edit_context`.
+- **Manual one-shot compaction**: send `@compact` in your chat buffer (e.g. `### @compact` in Markdown `gptel` buffers). The bundled `compact` command condenses the conversation into a concise summary via `edit_context` (`replace_all`).
+- **Autonomous context management**: attach the bundled `context-manager` skill persistently with `M-x macher-agent-use-skill RET context-manager` (or mention `@context-manager` inline on a turn), which equips the agent with `inspect_context` and `edit_context` to prune turns as usage grows.
 
-`inspect_context` reports completed turn IDs, sizes, tool-step character counts, previews, and budget usage. `edit_context` supports five parameters:
+```markdown
+<!-- One-shot manual compaction in chat (replaces full wire history with one summary): -->
+### @compact
+
+<!-- Or attach context-manager persistently via M-x macher-agent-use-skill RET context-manager
+     (or invoke it inline on a single turn): -->
+### @context-manager Drop verbose tool output from turns 1–3, then continue implementing the parser.
+```
+
+`inspect_context` reports completed turn IDs (and any standalone `gap:N` spans), sizes, tool-step character counts, previews, and budget usage. `edit_context` supports five parameters:
 
 | Parameter | Type | Effect (applied to wire + Zero-Mem on turn completion) |
 | --- | --- | --- |
-| `drop_turns` | `[int]` | Remove completed turns completely by turn ID. |
-| `drop_tool_steps` | `[int]` | Remove verbose tool traces from completed turns while keeping user prompts and final replies. |
-| `drop_current_tool_steps` | `boolean` | Prune the active turn's tool trace once it finishes. |
-| `compact_turns` | `{:from_turn N :to_turn M :summary "..."}` | Replace a contiguous range of completed turns with one User/Assistant summary pair. |
+| `drop_turns` | `[int]` or `["gap:N"]` | Remove completed turns completely by integer turn ID (or standalone `"gap:N"` span IDs reported by `inspect_context`). |
+| `drop_tool_steps` | `[int]` | Remove verbose tool traces from completed turns while keeping user prompts and final replies (turns with tool steps but no final reply get a compact `"[Tool-step trace pruned]"` placeholder). |
+| `compact_turns` | `{"from_turn": N, "to_turn": M, "summary": "..."}` | Replace a contiguous range of completed turns (including interleaved gaps) with one User/Assistant summary pair (in PTC Elisp, pass a plist `'(:from_turn N :to_turn M :summary "...")`). |
 | `replace_all` | `string` | Replace the entire wire conversation with a single distilled summary (cannot combine with partial edits). |
+| `drop_current_tool_steps` | `boolean` | Prune the active turn's tool trace once it finishes (cannot combine with `replace_all`). |
 
 ### API-reported utilisation signal
 
-When `macher-agent-wire` is active, it records API token feedback (`:input`, `:cached`, `:output`) on `TPRE` and `DONE` transitions and compares it against the model's `:context-window`. To inject an ephemeral status line (`[context: used/window tokens (pct%), N turns, M chars in tool steps]`) into the agent's prompt so it knows when to self-compact:
+When `macher-agent-wire` is active, it records API token feedback (`:input`, `:cached`, `:output`) on tool-preparation (`TPRE`) and turn-completion (`DONE`) state transitions and compares total usage against the model's `:context-window`. To inject an ephemeral status line (`[context: used/window tokens (pct%), N turns, M chars in tool steps]`) into the agent's prompt so it knows when to self-compact, enable `macher-agent-wire-context-signal-enabled` (default `nil`; threshold defaults to `0.0`, emitting whenever at least one completed turn exists):
 
 ```elisp
+;; Host Emacs Lisp (init.el)
 (setq macher-agent-wire-context-signal-enabled t
-      macher-agent-wire-context-signal-threshold 0.5) ; inject at >= 50% usage (0.0 = always)
+      macher-agent-wire-context-signal-threshold 0.5) ; inject at >= 50% usage (0.0 = every turn with history)
 ```
 
 ### Duplicate tool pruning & `:context-window` clipping
 
 Even without manual compaction, `macher-agent` protects against runaway token growth automatically:
 
-| Variable or property | Default | Purpose |
+| Variable or property | Kind / Default | Purpose |
 | --- | --- | --- |
-| `macher-agent-max-duplicate-tools` | `2` | Maximum identical tool invocations retained in payload history before older duplicate outputs are pruned (wire-only; never mutates the chat buffer). |
+| `macher-agent-max-duplicate-tools` | `defcustom` / `2` | Maximum identical tool invocations retained in payload history before older duplicate outputs are pruned (never mutates the visible chat buffer; with `macher-agent-wire`, deduplication is epoch-gated until history exceeds the snip budget to preserve provider KV prefix caches). |
 | `:context-window` (model property) | Provider metadata | Model context window in thousands of tokens (e.g. `200` for 200k, `32.768` for local 32k). |
-| `macher-agent-chars-per-token` | `4` | Approximate characters per token used to derive the character snip boundary. |
-| `macher-agent-default-snip-chars` | `2000000` | Fallback character snip boundary when a model has no positive `:context-window`. |
-| `macher-agent-context-compaction-ratio` | `0.25` | Fraction of the window kept when advancing the truncation horizon. |
+| `macher-agent-chars-per-token` | `defconst` / `4` | Approximate characters per token used to derive the character snip boundary. |
+| `macher-agent-default-snip-chars` | `defconst` / `2000000` | Fallback character snip boundary when a model has no positive `:context-window`. |
+| `macher-agent-context-compaction-ratio` | `defcustom` / `0.25` | Fraction of the derived snip budget **reclaimed (dropped)** when advancing the truncation horizon — remaining history is trimmed to at most `(1 - ratio)` of the budget (`75%` at the default `0.25`). |
 
-Built-in `gptel` models already carry `:context-window` metadata. For local or custom models, declare `:context-window` on the model definition:
-
-```elisp
-(setq macher-agent-max-duplicate-tools 2)
-
-(gptel-make-openai "llama-swap"
-  :models '((qwen-35b :capabilities (tool-use json) :context-window 32.768)))
-```
+Built-in `gptel` models already carry `:context-window` metadata. For local or custom models, declare `:context-window` on your model definition — see [Recommended `gptel` settings](https://github.com/elij/macher-agent/wiki/Installation-and-Configuration#recommended-gptel-settings) and the full [Configuration reference](https://github.com/elij/macher-agent/wiki/Installation-and-Configuration#configuration-reference-defcustom).
 
 ---
 
 ## Long-Term Recall (`macher-agent-zero-mem`)
 
-When a long session exceeds its `:context-window` snip boundary, `macher-agent-wire` advances the truncation horizon at turn boundaries so older turns leave the active prompt. With `macher-agent-zero-mem` installed, those pre-horizon turns remain indexed in an in-memory Personalized PageRank (PPR) / Glob memory graph rather than disappearing.
+When a long session exceeds its `:context-window` snip boundary, `macher-agent-wire` advances the truncation horizon at turn boundaries so older turns leave the active prompt (if `macher-agent-wire` is not installed, `macher-agent-zero-mem` can also perform turn-boundary truncation on the outgoing prompt buffer). With `macher-agent-zero-mem` installed, those pre-horizon turns remain indexed in an in-memory bipartite entity-trace graph queried via **Fixed-Point Personalized PageRank (PPR)** — replacing core `macher-agent`'s default regex/Glob fallback (`macher-agent-search-glob`).
 
-### Automatic memory tools
+### Proactive retrieval & automatic memory tools
 
-- **`search_conversation_history`**: automatically injected when a buffer's history has been truncated past its horizon, allowing the agent to recall earlier facts, decisions, or code snippets from pre-horizon turns.
+`macher-agent-zero-mem` combines automatic prompt-time retrieval with on-demand search tools (skipped when a skill sets `disable-local-tools: true`):
+
+- **Proactive directive injection**: on truncated sessions, `macher-agent-zero-mem` retrieves the top 5 pre-horizon traces matching the current user prompt and injects them under `<historical_context>`; for child subagents, it similarly injects up to 5 sanitized read-only excerpts from the parent buffer under `<parent_conversation_context>`.
+- **`search_conversation_history`**: automatically injected when a buffer's history exceeds its snip budget or has an active truncation horizon, allowing the agent to query earlier facts, decisions, or code snippets from pre-horizon turns.
 - **`search_parent_conversation_history`**: automatically available to child subagents so they can look up background facts, definitions, or constraints from their parent orchestrator's history in read-only mode.
 
 ### Event horizon vs explicit pruning
@@ -114,7 +133,7 @@ When a long session exceeds its `:context-window` snip boundary, `macher-agent-w
 `macher-agent-wire` and `macher-agent-zero-mem` enforce a strict distinction between **horizon rollover** and **explicit deletion**:
 
 - **Rolled behind the event horizon**: older turns clipped by `:context-window` stay searchable through `search_conversation_history` (and `search_parent_conversation_history` for children).
-- **Explicitly pruned or replaced**: turns removed with `edit_context` (`drop_turns`, `drop_tool_steps`, `compact_turns`, or `replace_all` / `@compact`) are purged everywhere — from the shadow wire buffer **and** from Zero-Mem (including parent-history recall) — so forgotten secrets or superseded context never leak back into search results.
+- **Explicitly pruned or replaced**: turns removed with `edit_context` (`drop_turns`, `drop_tool_steps`, `drop_current_tool_steps`, `compact_turns`, or `replace_all` / `@compact`) are purged everywhere — from the shadow wire buffer **and** from Zero-Mem (including parent-history recall) — so forgotten secrets or superseded context never leak back into search results.
 
 ### Zero-Mem configuration & reset
 
@@ -124,4 +143,4 @@ When a long session exceeds its `:context-window` snip boundary, `macher-agent-w
 | `macher-agent-zero-mem-entity-transition-ratio` | `0.7` | Probability weight given to entity transitions during graph walks. |
 | `M-x macher-agent-zero-mem-clear` | — | Clear the Zero-Mem graph, entity mappings, and trace vectors for the current buffer. |
 
-See [References and Benchmarks](https://github.com/elij/macher-agent/wiki/References-and-Benchmarks) for Zero-Mem Float PPR, Fixed-Point PPR, and Glob latency/GC benchmarks up to 10,000 traces (100,000 tokens).
+See [References and Benchmarks](https://github.com/elij/macher-agent/wiki/References-and-Benchmarks) for Zero-Mem Fixed-Point PPR (compared against a Float PPR baseline and core's Glob fallback) latency/GC benchmarks up to 10,000 traces (100,000 tokens).

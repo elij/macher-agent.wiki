@@ -6,7 +6,13 @@ Zero-Mem memory graph benchmarks and the research publications and specification
 
 ## Zero-Mem Benchmarks (100,000 tokens)
 
-Memory recall beyond the model's `:context-window` snip boundary operates through `search_conversation_history` (and `search_parent_conversation_history` for subagents). The tables below measure query latency and Emacs garbage-collection overhead across Float Personalized PageRank (PPR), Fixed-Point PPR, and Glob lookup in `macher-agent-zero-mem`.
+Memory recall beyond the model's `:context-window` snip boundary operates through `search_conversation_history` (and `search_parent_conversation_history` for subagents) as well as proactive `<historical_context>` injection; see [VFS, Context, and Memory](https://github.com/elij/macher-agent/wiki/VFS-Context-and-Memory#long-term-recall-macher-agent-zero-mem).
+
+**Active engine & methodology:**
+- **Fixed-Point PPR** (`macher-agent-zero-mem-pagerank-fixed-point`) is the engine shipped and used automatically whenever `macher-agent-zero-mem` is installed (using scaled integer arithmetic to roughly halve latency and Emacs GC overhead relative to a floating-point implementation).
+- **Float PPR** is shown as a historical floating-point baseline explaining why Zero-Mem uses fixed-point arithmetic (not a separate runtime toggle).
+- **Glob** (`macher-agent-search-glob`) is core `macher-agent`'s default regex/substring fallback backend when `macher-agent-zero-mem` is not installed.
+- **Traces vs tokens**: Zero-Mem segments conversation history into chunked semantic/tool/reasoning **traces** (document nodes in the bipartite entity-trace graph — up to 12 lines per prompt/response chunk, or one node per tool/reasoning block). The tables below measure query latency and Emacs GC overhead across 1,000, 5,000, and 10,000 indexed traces drawn from a ~100,000-token corpus.
 
 ### 1,000 Traces
 
@@ -38,10 +44,10 @@ Memory recall beyond the model's `:context-window` snip boundary operates throug
 
 This project draws architectural patterns, memory management concepts, skill routing ideas, and evaluation methodologies from the following publications and specifications:
 
-- **Ratchet (`zhang2026ratchet`)** — inspires `@ratchet-router` and judge-gated skill promotion/retirement workflows.
-- **Beyond a Million Tokens (`tavakoli2025beyondmilliontokens`)** — inspires `macher-agent-zero-mem` entity/trace graph recall beyond the active context window.
+- **Ratchet (`zhang2026ratchet`)** — inspires the `@ratchet-router` / `@ratchet-synthesiser` skill discovery and evolution workflow ([Skills and Custom Tools](https://github.com/elij/macher-agent/wiki/Skills-and-Custom-Tools)) and LLM-as-a-judge evaluation patterns ([PTC and Advanced Workflows](https://github.com/elij/macher-agent/wiki/PTC-and-Advanced-Workflows#evaluations-llm-as-a-judge)).
+- **Beyond a Million Tokens (`tavakoli2025beyondmilliontokens`)** — inspires `macher-agent-zero-mem` entity/trace graph recall beyond the active context window ([VFS, Context, and Memory](https://github.com/elij/macher-agent/wiki/VFS-Context-and-Memory#long-term-recall-macher-agent-zero-mem)).
 - **Deep Understanding of AI Agents (`li2026aiagentbook`)** — informs programmatic tool calling, context management, and agent harness patterns.
-- **Agent-to-Agent Protocol Specification (`google2025a2aspec`)** — informs the structured A2A payload lifecycle (`SEND_MESSAGE`, task IDs, artefacts, and peer coordination).
+- **Agent-to-Agent Protocol Specification (`google2025a2aspec`)** — informs the structured A2A payload lifecycle (`SEND_MESSAGE`, `TASK_DELEGATION`, `ARTIFACT_UPDATE`, task IDs, and peer coordination; see [Architecture and Extending](https://github.com/elij/macher-agent/wiki/Architecture-and-Extending#point-to-point-a2a-architecture)).
 
 ```bibtex
 @misc{zhang2026ratchet,
