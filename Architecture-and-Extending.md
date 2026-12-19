@@ -44,7 +44,7 @@ graph TD
 
 ### Integration with `gptel`
 
-- **Prompt transformers (`gptel-prompt-transform-functions`)**: synchronise the VFS, resolve inline `@skill-name` mentions, compile hidden directives, apply PTC-only / remote-tool transformations, and prune duplicate tool call history before transmission.
+- **Prompt transformers (`gptel-prompt-transform-functions`)**: synchronise the VFS, resolve inline `@skill-name` mentions, compile hidden directives, apply PTC-only transformations, and prune duplicate tool call history before transmission.
 - **Finite-state machine handlers (`gptel-fsm-handlers`)**: manage turn lifecycle transitions (`macher-agent-unit`), capture user prompts, attach base64 visual media, enforce single-resolution callback protection, drain queued wire-push wakes, and flush VFS diffs on terminal states.
 - **Tool scoping (`gptel-pre-tool-call-functions`)**: `macher-agent-enforce-tool-scope` blocks any tool invocation outside the active skill/preset allow-list.
 - **Buffer-local agent identity**: `gptel-model`, `gptel-backend`, `gptel-system-prompt`, and `gptel-tools` are scoped buffer-locally so every agent buffer runs independently.
@@ -159,7 +159,7 @@ For practical delegation and peer-messaging recipes built on these primitives, s
 ### Unified unit lifecycle and cancellation scopes
 
 - **`macher-agent-unit`**: tracks each buffer's control state, lifecycle (`'task`, `'parent-turn`, `'session`), active delegated batch and detached CLIs, stop arbitration (`:submit` when a subagent calls `submit_task_result` vs `:replace-all` when `edit_context` replaces the conversation), queued/in-flight wire-push wakes, and lifecycle timers. (The active `gptel` FSM is tracked separately in buffer-local `macher-agent-active-fsm` and on `macher-agent-cancel-scope`.) Ephemeral units dispose synchronously on turn settlement ahead of the 0-second buffer-kill timer so parent callbacks never race with buffer teardown.
-- **`macher-agent-cancel-scope`**: forms a hierarchical cancellation tree spanning a turn, nested PTC execution slices, hydrated CLI `rsync`/subprocess stages, and child subagent tasks. Aborting any parent scope (`gptel-abort`, buffer kill, or PTC budget exhaustion) cleanly tears down every descendant resource and ignores late OS process sentinels.
+- **`macher-agent-cancel-scope`**: forms a hierarchical cancellation tree spanning a turn, nested PTC execution slices, stateless server-tool requests, hydrated CLI `rsync`/subprocess stages, and child subagent tasks. Aborting any parent scope (`gptel-abort`, buffer kill, or PTC budget exhaustion) cleanly tears down every descendant resource and ignores late OS process sentinels.
 
 ### Direct callback routing and locks
 

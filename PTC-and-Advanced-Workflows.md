@@ -108,7 +108,7 @@ Instead of sending every tool's JSON schema to the model on every turn, PTC-only
 When `macher-agent-sandbox-ptc-only` is non-nil:
 
 - `macher-agent-sandbox-apply-ptc-only-to-transmission` strips non-PTC schemas from the outgoing tool list and injects a compact discovery directive listing `CURRENTLY ENABLED PTC FUNCTIONS` for the current turn.
-- Inside `ptc_execution`, the agent can inspect active tools on demand using `(list-ptc-tools)` (optionally taking a substring filter) and load full parameter signatures with `(describe-ptc-tool "fn-name")`, `(describe-ptc-tool '("fn1" "fn2"))`, or `(describe-ptc-tool "*")`:
+- Inside `ptc_execution`, the agent can inspect active tools on demand using `(list-ptc-tools)` (returning a formatted string; optionally taking a substring filter) and load full parameter signatures as a formatted string with `(describe-ptc-tool "fn-name")`, `(describe-ptc-tool '("fn1" "fn2"))`, or `(describe-ptc-tool "*")`:
 
 **Agent-side (`ptc_execution`):**
 
@@ -118,7 +118,7 @@ When `macher-agent-sandbox-ptc-only` is non-nil:
   (list :available available :schema schema))
 ```
 
-- Skills with `disable-local-tools: true` (such as provider-hosted web search) keep local tools disabled and omit `ptc_execution` even when `macher-agent-sandbox-ptc-only` is enabled.
+- **Provider-hosted server tools**: bundled `:category "server"` shims (`search_web`, `google_search`, `url_context`), skills declaring `server-tools:`, and custom provider shims (configured via `:request-params`) are ordinary `gptel-make-tool` entries — by default they reuse the active buffer's `gptel-backend` and `gptel-model`, and in PTC-only mode they convert into callable PTC functions (`(search-web "...")`, `(google-search "...")`, `(url-context ...)`), so scripts can combine server tools and local workspace tools inside a single `ptc_execution` turn without spawning subagents (see [Skills and Custom Tools](https://github.com/elij/macher-agent/wiki/Skills-and-Custom-Tools#use-case-provider-hosted-server-tools)).
 - **Cooperative yielding & budgets**: when `macher-agent-sandbox-async-yield` is non-nil (default `t`), scripts yield to the Emacs event loop every `macher-agent-sandbox-time-slice-seconds` (`0.015`s) and enforce a cumulative CPU budget of `macher-agent-sandbox-max-cpu-seconds` (`30.0`s, excluding async tool waits).
 - **Hierarchical cancellation**: running `M-x gptel-abort` during a `ptc_execution` turn aborts the buffer's `macher-agent-cancel-scope`, cancelling yield timers, discarding late async tool callbacks, killing temporary sandbox buffers and hydrated CLI subprocesses, and aborting active child subagents.
 

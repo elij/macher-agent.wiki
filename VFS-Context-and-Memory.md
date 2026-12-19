@@ -122,7 +122,7 @@ When a long session exceeds its `:context-window` snip boundary, `macher-agent-w
 
 ### Proactive retrieval & automatic memory tools
 
-`macher-agent-zero-mem` combines automatic prompt-time retrieval with on-demand search tools (skipped when a skill sets `disable-local-tools: true`):
+`macher-agent-zero-mem` combines automatic prompt-time retrieval with on-demand search tools:
 
 - **Proactive directive injection**: on truncated sessions, `macher-agent-zero-mem` retrieves the top 5 pre-horizon traces matching the current user prompt and injects them under `<historical_context>`; for child subagents, it similarly injects up to 5 sanitized read-only excerpts from the parent buffer under `<parent_conversation_context>`.
 - **`search_conversation_history`**: automatically injected when a buffer's history exceeds its snip budget or has an active truncation horizon, allowing the agent to query earlier facts, decisions, or code snippets from pre-horizon turns.

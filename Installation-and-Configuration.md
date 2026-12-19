@@ -6,7 +6,7 @@
 
 | Package | Required? | Depends on | Provides |
 | --- | --- | --- | --- |
-| `macher-agent` | Core | `emacs` 30.1+, `gptel` 0.9.9.6+ | `macher-agent-mode`, unit lifecycle, A2A dispatch, skills/presets, triggers, `use_skill`, `submit_task_result`, `schedule_oneshot_trigger`, `log_harness_issue`, `list_available_tools`, `read_tool_schema`, `read_context_audit_log` |
+| `macher-agent` | Core | `emacs` 30.1+, `gptel` 0.9.9.6+ | `macher-agent-mode`, unit lifecycle, A2A dispatch, skills/presets, triggers, stateless server-tool shims (`search_web`, `google_search`, `url_context`, `macher-agent-make-server-tool`), `use_skill`, `submit_task_result`, `schedule_oneshot_trigger`, `log_harness_issue`, `list_available_tools`, `read_tool_schema`, `read_context_audit_log` |
 | `macher-agent-wire` | Optional | `macher-agent` | Lossless shadow wire buffer, wire-only async push turns, `@compact`, `context-manager` skill, `inspect_context`, `edit_context`, API token utilisation signals |
 | `macher-agent-zero-mem` | Optional | `macher-agent` (pairs with `macher-agent-wire` for automatic horizon rollover) | Pre-horizon Fixed-Point PPR associative memory recall (`search_conversation_history`, `search_parent_conversation_history`) |
 | `macher-agent-sandbox` | Optional | `macher-agent` | Cooperative yielding Elisp sandbox (`ptc_execution`), PTC-only mode, `delegate_tasks_to_subagents`, `execute_subagents`, `spawn_subagent`, `send_message`, `wait_for_message`, allow-listed CLI runner |
@@ -159,6 +159,9 @@ For local or custom `gptel` models, attach `:context-window` (in thousands of to
 | `macher-agent-oneshot-trigger-max-per-buffer` | `8` | Maximum active agent-scheduled one-shot triggers per buffer |
 | `macher-agent-oneshot-trigger-min-seconds` | `1.0` | Minimum delay in seconds for agent-scheduled one-shot triggers |
 | `macher-agent-harness-issue-log-file` | `(expand-file-name "macher-agent-harness-issues.md" user-emacs-directory)` | Persistent Markdown log file written by `log_harness_issue` |
+| `macher-agent-server-tool-backend` | `nil` | Override backend for stateless provider-hosted server tools (`nil` reuses the caller's active `gptel-backend`, deferring to the provider API to report unsupported server tools) |
+| `macher-agent-server-tool-model` | `nil` | Override model for stateless server-tool shims (`nil` reuses the caller's active `gptel-model`) |
+| `macher-agent-server-tool-timeout` | `30.0` | Timeout (seconds) for stateless server-tool requests before aborting and cleaning up |
 
 ### Wire, Sandbox, VFS, and Zero-Mem
 
@@ -183,6 +186,7 @@ For local or custom `gptel` models, attach `:context-window` (in thousands of to
 
 - `macher-agent-chars-per-token` (`defconst`, `4`) and `macher-agent-default-snip-chars` (`defconst`, `2000000`) — fallback snip-budget math when a model lacks `:context-window` (see [VFS, Context, and Memory](https://github.com/elij/macher-agent/wiki/VFS-Context-and-Memory)).
 - `macher-agent-sandbox-bypass` (`defvar-local`, `nil`) — per-buffer opt-in letting PTC scripts evaluate full host Emacs Lisp directly (see [PTC and Advanced Workflows](https://github.com/elij/macher-agent/wiki/PTC-and-Advanced-Workflows)).
+- `macher-agent-server-tool-request-params-function` (`defvar`, `nil`) — optional global hook `(lambda (server-tools backend) ...)` overriding the default server-tool `:request-params` payload builder for custom providers (see [Skills and Custom Tools](https://github.com/elij/macher-agent/wiki/Skills-and-Custom-Tools#use-case-provider-hosted-server-tools)).
 
 ## Translating Claude Code commands to Macher
 
