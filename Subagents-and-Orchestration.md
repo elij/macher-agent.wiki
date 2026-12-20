@@ -20,9 +20,9 @@ Every agent buffer in `macher-agent` runs as a `macher-agent-unit` with an isola
 | `delegate_tasks_to_subagents` | Single active batch per caller; 10s sync-then-async wire push (no polling) | Clones parent VFS; merges child diffs back on submission |
 | `execute_subagents` | Fire-and-forget independent background subagents; returns immediately | Clones parent VFS; merges child diffs on completion if parent is live |
 | `spawn_subagent` | Creates a named subagent buffer with optional presets | Clones parent VFS |
-| `submit_task_result` | Completes a delegated task and delivers output back to caller | Triggers VFS merge back to parent |
-| `send_message` | Non-blocking P2P delivery to another live agent buffer | Syncs sender VFS changes to recipient |
-| `wait_for_message` | Suspends until a peer message arrives (bounded by `macher-agent-wait-message-timeout`, default `120.0`s) | Receives peer-synced VFS |
+| `submit_task_result` | Completes a delegated task and delivers output back to caller (rejects calls while own detached CLIs, active child batches, or queued pushes are still pending) | Triggers VFS merge back to parent |
+| `send_message` | Non-blocking P2P delivery to a live peer buffer (auto-resolves minor case/whitespace/asterisk/wave-suffix discrepancies within a live batch; attributes sender) | Revision-guarded sync of sender VFS edits to recipient |
+| `wait_for_message` | Suspends until a peer message arrives (`macher-agent-wait-message-timeout`, default `120.0`s, auto-deferred while a batch sibling is actively working; debounced deadlock detection via `macher-agent-deadlock-check-delay`, `0.15`s; rejects empty-inbox waits while own background operations are pending) | Receives peer-synced VFS |
 | `wait_for_vfs_semaphore` | Suspends until a workspace file/buffer is created or modified (no built-in timeout; requires `macher-agent-vfs`) | Returns updated content text in tool output (does **not** sync writer's VFS layer into waiter's clone) |
 
 ---
@@ -134,20 +134,26 @@ Background workers run with `:background t` (no window focus steal and no mandat
 
 ## 3. Swarm paradigm (`@swarm`)
 
-For multi-file coding tasks where workers must coordinate against a real build/test suite, invoke `@swarm` (requires `macher-agent-skills`, `macher-agent-sandbox`, and `macher-agent-vfs`; `### ` below is `gptel`'s Markdown prompt prefix):
+For multi-file tasks where parallel workers must coordinate against a shared verification suite, invoke `@swarm` (requires `macher-agent-skills`, `macher-agent-sandbox`, and `macher-agent-vfs`; `### ` below is `gptel`'s Markdown prompt prefix):
 
 ```markdown
-### @swarm Implement the parser refactor across lexer.rs and ast.rs and ensure cargo test passes
+### @swarm Implement the parser and formatter updates across two modules and verify the project's test suite passes
 ```
 
-How `@swarm` works:
+`@swarm` runs a **monitor-free peer-to-peer topology** — workers and a single verifier coordinate directly over the 4-verb protocol (`READY`, `DEFECT`, `APPROVED`, `ABORT`), while the harness itself provides deterministic liveness, deadlock detection, and async-pending guards in place of a polling monitor:
 
-1. **Phase 1**: Consults `*skill-creator*` to build a composable just-in-time (JIT) swarm worker skill and return exact preset lists (`WORKER_PRESETS` and `VERIFIER_PRESETS`) combining any matching domain preset with the worker/verifier roles.
-2. **Phase 2**: Dispatches workers (`*worker-1*`, `*worker-2*`, ...), a `*verifier*` (`swarm-verifier`), and a `*monitor*` (`swarm-monitor`) concurrently in a single batch.
-3. Workers edit disjoint files and send `READY <task-id>` to `*verifier*` via `send_message`, then suspend on `wait_for_message`.
-4. `*verifier*` receives peer-synced VFS changes, runs build/test commands, and replies `DEFECT` or `APPROVED`.
-5. `*monitor*` checks live health via `swarm_watch` and nudges stalled members via `swarm_nudge`.
-6. If Wave 1 fails, `@swarm` can escalate to Wave 2 with fresh buffers and defect context.
+1. **Phase 1 — Preset discovery & JIT skill creation (`*skill-creator*`)**: `@swarm` holds zero file tools (`delegate_tasks_to_subagents` only). It first delegates to `*skill-creator*` to discover any matching project verification/domain preset and author a standalone composable just-in-time (JIT) swarm worker skill (`WORKER_PRESETS`) alongside `VERIFIER_PRESETS` (composing the discovered verification preset with `swarm-verifier`), applying any user-requested `model:` or `backend:` overrides (using a thin composable override skill for the verifier when needed).
+   - **Strict worker vs verifier tool separation**: workers receive only minimal file tools plus `send_message`, `wait_for_message`, and `submit_task_result` — **never** project-wide test, build, lint, or verification runner tools — so workers cannot trigger false failures against isolated sibling sandboxes or stomp sibling files. Project-wide verification presets stay exclusively on `*verifier*`.
+2. **Phase 2 — Single-batch Wave 1 (workers + `*verifier*`)**: dispatches all workers (`*worker-1*`, `*worker-2*`, ...) and `*verifier*` together in one `delegate_tasks_to_subagents` batch (one wave per turn, immediately parking in plain text on `[ASYNC HANDOFF]`). Every P2P-capable batch member automatically receives a `PEER ROSTER` directive listing its own buffer name and exact live batch siblings.
+3. **Peer execution and 4-verb verification**:
+   - Workers edit only their assigned files (optionally exchanging brief producer-to-consumer interface handoffs with a named sibling worker when instructed), send `READY <task-id>` to `*verifier*` (which syncs dirty VFS entries into `*verifier*`'s layer), confirm delivery did not return `"ERROR:"`, and suspend on `wait_for_message`.
+   - `*verifier*` collects `READY` messages, runs the project's real verification tool (parking cleanly on `[ASYNC HANDOFF]` for long-running checks), and replies with targeted `DEFECT` messages to the responsible worker(s) — holding all `APPROVED` until the full verification suite passes with zero failures — or broadcasts `APPROVED` to every worker before calling `submit_task_result` with `PASSED: ...`.
+   - Workers inspect sender attribution (`from *verifier*` vs a sibling handoff) and call `submit_task_result` only on `APPROVED` or `ABORT` from `*verifier*`, or on a harness deadlock/buffer error.
+4. **Deterministic harness liveness and fail-fast guards**:
+   - **Timeout deferral for long-running checks**: while any sibling in the batch is actively working (running a turn, executing a detached async CLI check, awaiting a child batch, draining queued pushes, or holding unread peer messages), waiting peers automatically re-arm `macher-agent-wait-message-timeout` (`120.0`s) instead of timing out prematurely.
+   - **Debounced deadlock detection**: `macher-agent-deadlock-check-delay` (default `0.15`s) checks the batch whenever a peer starts waiting or exits; if zero siblings are actively working while live peers remain blocked on empty inboxes, all waiting peers are woken immediately with `"ERROR: Peer deadlock detected ..."` (naming exited siblings) so the wave fails fast.
+   - **Async-pending guards**: both `submit_task_result` and empty-inbox `wait_for_message` return an immediate `"ERROR:"` if the caller still owns running detached CLIs, an active child batch, or undelivered queued pushes, preventing premature exits or self-deadlocks during background verification runs.
+5. **Phase 3 — Bounded Wave 2 escalation**: if Wave 1 `*verifier*` reports `FAILED`, `@swarm` may escalate at most once (strict 2-wave cap): first invoking `*skill-creator-escalate*` in a separate turn (preserving the full worker protocol and verification preset plus any upgraded `model:` override), then launching Wave 2 in one batch with fresh buffer names (`*worker-1-w2*`, ..., `*verifier-w2*`) and the Wave 1 defects.
 
 ---
 
@@ -295,7 +301,12 @@ Concurrent workers can exchange messages and sync VFS state directly without rou
 (send-message "*worker-receiver*" "Schema ready at shared/data-spec.json.")
 ```
 
-Peer delivery is deferred onto a 0-second event-loop wake (never recursing on the sender's stack) and automatically syncs dirty VFS entries from sender to recipient. If the message arrives before the receiver calls `wait-for-message`, it is queued FIFO in `macher-agent-message-queue` and returned immediately on the receiver's next `wait-for-message`.
+Peer messaging runtime guarantees:
+
+- **Automatic `PEER ROSTER` & sender attribution**: P2P-capable subagents inside a delegated batch automatically receive a `PEER ROSTER` directive naming themselves and their exact live batch siblings. Delivered messages include sender attribution (`SYSTEM: Message received from <sender>! Waking up.`) whether woken immediately or popped FIFO from `macher-agent-message-queue` (paired with `macher-agent-message-senders`).
+- **Fuzzy batch-sibling resolution**: `send_message` trims stray whitespace, quotes, and backticks, and — when an exact live buffer is absent inside a live batch — uniquely resolves a matching live sibling by case-insensitive name, bare `*`-stripped stem, or `-w<N>` wave suffix. When resolution fails, the returned `"ERROR:"` string lists live and exited batch siblings so the sender can recover or fail fast.
+- **Deferred wake & revision-guarded VFS sync**: delivery schedules a 0-second event-loop wake (never recursing on the sender's stack) and syncs dirty VFS entries from sender to recipient as `:peer` entries stamped with monotonic write revisions, preventing stale secondhand echoes from overwriting `:local` edits or newer `:peer` revisions.
+- **Liveness deferral, deadlock detection, and async-pending guards**: `wait_for_message` re-arms `macher-agent-wait-message-timeout` (`120.0`s) while any batch sibling is actively working; triggers debounced deadlock detection (`macher-agent-deadlock-check-delay`, default `0.15`s) when peers wait or exit so true deadlocks wake immediately with `"ERROR: Peer deadlock detected ..."`; and refuses empty-inbox waits while the caller's own detached CLIs, active child batch, or queued push results are still pending.
 
 ---
 
@@ -358,8 +369,8 @@ When a long-running worker nears its context limit, it can write a concise hando
  "Completed steps 1-3. Remaining: step 4 in parser.el.")
 
 ;; 2. Delegate remaining work and guard against [ASYNC HANDOFF]:
-;;    NEVER call `submit-task-result' immediately on an [ASYNC HANDOFF] notice,
-;;    because submitting aborts any in-flight delegated batch!
+;;    NEVER call `submit-task-result' immediately on an [ASYNC HANDOFF] notice
+;;    (the runtime rejects `submit_task_result' while background batches/CLIs are pending).
 (let* ((res (delegate-tasks-to-subagents
              (vector (list :buffer_name "*continuation-worker*"
                            :presets (vector "code-writer")

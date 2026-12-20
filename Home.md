@@ -12,7 +12,7 @@ Practical guides, configuration references, and multi-agent cookbook patterns fo
 - [Skills and Custom Tools](https://github.com/elij/macher-agent/wiki/Skills-and-Custom-Tools) — `SKILL.md` authoring, built-in skills (`@plan`, `@swarm`, `@ratchet-router`, `@skill-creator`, `@tool-creator`, `context-manager`, `@compact`), bundled server and CLI tools (`search_web`, `google_search`, `url_context`, `cargo`, `uv`, etc.), auto-skills (`use_skill`), self-evolving skills, provider-hosted server tools (`server-tools`), PAL compute, and Org visual recaps.
 
 ### Workflows & Patterns
-- [Subagents and Orchestration](https://github.com/elij/macher-agent/wiki/Subagents-and-Orchestration) — 10s sync-then-async push delegation, `:lifetime`, fire-and-forget workers (`execute_subagents`), `@swarm`, fork-join, hub-and-spoke, semaphore waves, critic-refiner loops, P2P messaging, persistent specialist bots, and context-preserving handoffs.
+- [Subagents and Orchestration](https://github.com/elij/macher-agent/wiki/Subagents-and-Orchestration) — 10s sync-then-async push delegation, `:lifetime`, fire-and-forget workers (`execute_subagents`), monitor-free P2P `@swarm`, fork-join, hub-and-spoke, semaphore waves, critic-refiner loops, deadlock-safe P2P messaging, persistent specialist bots, and context-preserving handoffs.
 - [PTC and Advanced Workflows](https://github.com/elij/macher-agent/wiki/PTC-and-Advanced-Workflows) — Programmatic Tool Calling (`ptc_execution`), PTC-only mode, VFS Elisp shims, sandbox bypass, detached interactive PTC, recursive agent swarms, Elisp graph state machines, and LLM-as-a-judge evaluations.
 
 ### Automation & Emacs UX

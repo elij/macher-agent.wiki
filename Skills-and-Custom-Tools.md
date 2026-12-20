@@ -19,8 +19,8 @@ Call `M-x macher-agent-initialize-skills` after adding or editing user skill dir
 | Skill / Command | Invocation | Role |
 | --- | --- | --- |
 | `plan` | `@plan` | Read-only planner that consults `skill-creator`, delegates implementation workers, and runs verification |
-| `swarm` | `@swarm` | Coordinator with no direct file tools; spawns workers (on isolated CoW VFS clones), `*verifier*` (which receives peer-synced VFS edits), and `*monitor*` |
-| `swarm-verifier` / `swarm-monitor` | Used by `@swarm` | Fail-fast verifier and stall/deadlock monitor (`swarm_watch`, `swarm_nudge`) |
+| `swarm` | `@swarm` | Zero-VFS coordinator (no direct file tools) that consults `skill-creator` for JIT worker skills and dispatches workers + `*verifier*` in a monitor-free P2P swarm with bounded Wave 2 escalation |
+| `swarm-verifier` | Used by `@swarm` | Domain-agnostic peer verifier using the 4-verb P2P protocol (`READY`, `DEFECT`, `APPROVED`, `ABORT`) with fail-fast deadlock handling; composable with domain/verification presets |
 | `ratchet-router` / `ratchet-synthesiser` | `@ratchet-router` | Decomposes work into sequential vertical slices, consulting `ratchet-synthesiser` between slices to select or evolve worker presets (for example: `@ratchet-router Implement OAuth login end-to-end`) |
 | `skill-creator` | `@skill-creator` | Discovers existing presets/tools and authors just-in-time (JIT) `SKILL.md` files or tools |
 | `tool-creator` | `@tool-creator` | Creates, edits, and statically verifies workspace-local Elisp tools |
@@ -74,7 +74,7 @@ Supported frontmatter keys:
 - `ptc-primitives` — subset of `allowed-tools` exposed as PTC functions when `macher-agent-sandbox-ptc-only` is `nil` (ignored when `macher-agent-sandbox-ptc-only` is `t`, where every enabled tool becomes a PTC function).
 - `boot-directive` — injected on the buffer's first turn and once after mid-session activation via `M-x macher-agent-use-skill` or `use_skill` (omitted on subsequent turns).
 - `exclusive: true` — resets and replaces the baseline system prompt, tools, `boot-directive`, and `:request-params` rather than merging with them.
-- `model`, `backend` — optional model/backend override for this skill.
+- `model`, `backend` — optional model and backend overrides for this skill. Put model names in `model:` only and omit `backend:` unless targeting a specific named backend (if a known model name is mistakenly placed in `backend:`, core recovers its owning backend and promotes the model automatically).
 - `server-tools` — list of provider-hosted server-tool names (for example `[google_search, url_context]`, `[code_execution]`, or `[google_maps]`). Each declared name resolves to a stateless `gptel-make-tool` shim (via `macher-agent-resolve-server-tool`) and merges into the skill's active tools **without** disabling local workspace tools or mutating the parent buffer's `gptel--request-params` (combine with `exclusive: true` and omit local `allowed-tools` if you want a server-tools-only skill).
 
 Invoke any skill inline for one turn (`@elisp-reviewer ...`) or attach it to the current buffer with `M-x macher-agent-use-skill`.
@@ -134,7 +134,7 @@ Complete the assigned task and submit your result with `submit_task_result`.
                :instructions "Implement the requested helper and submit your summary.")))
 ```
 
-Both `@plan` and `@swarm` use this pattern automatically by consulting `*skill-creator*` first.
+Both `@plan` and `@swarm` use this pattern automatically by consulting `*skill-creator*` first. When authoring JIT skills for `@swarm`, `skill-creator` grounds every preset and tool name via `list_available_presets` / `list_available_tools`, starts `SKILL.md` on line 1 with `---` (no leading blank line), omits `exclusive: true` on composable JIT skills, and enforces **strict worker vs verifier tool separation**: workers receive only minimal file + P2P tools (`send_message`, `wait_for_message`, `submit_task_result`), while discovered project-wide test/build/verification presets stay exclusively in `VERIFIER_PRESETS` alongside `swarm-verifier` (plus a thin composable override skill if a per-role verifier `model:`/`backend:` override was requested).
 
 ## Use-case: Provider-hosted server tools
 
@@ -259,7 +259,8 @@ To target any provider with a custom request payload (for example OpenAI Respons
 Program-Aided Language Models (PAL) offload exact calculations, parsing, or builds to deterministic runtimes instead of token prediction.
 
 > **Script tool authoring rules (`<skills-dir>/scripts/*.el`):**
-> - **AST security check (`macher-agent-secure-ast-p`)**: scripts are rejected if they contain `defun`, `cl-defun`, `defvar`, `defcustom`, `defmacro`, `defalias`, `fset`, `eval`, `advice-add`, or `setq-default` anywhere in the file. Define helpers with `cl-labels` or `let`-bound `lambda`s.
+> - **Three standard tool patterns**: use `gptel-make-tool` for pure Emacs Lisp tools (wrapping `:async t` handlers in `macher-agent-with-presentation-context` when accessing `context` or async callbacks), pair `gptel-make-tool` with `macher-agent-sandbox-cli-args` and `macher-agent-sandbox-make-cli-function` for allow-listed VFS-hydrated CLI tools (below), or use `macher-agent-make-server-tool` / `macher-agent-make-server-tool-function` for stateless provider server-side tools (above).
+> - **AST security check (`macher-agent-secure-ast-p`)**: scripts are rejected if they contain `defun`, `cl-defun`, `defvar`, `defcustom`, `defmacro`, `defalias`, `fset`, `eval`, `advice-add`, or `setq-default` anywhere in the file. Define helpers with `cl-labels` or `let`-bound `lambda`s inside the top-level `(setq macher-agent-<name>-tool ...)` form.
 > - **Naming alignment**: keep the filename (`pytest.el`), `:name` (`"pytest"`), and variable (`macher-agent-pytest-tool`) aligned.
 > - **Enabling the tool**: after saving to a user skill directory, run `M-x macher-agent-initialize-skills` (workspace VFS edits reload automatically) and add `"pytest"` to a skill's `allowed-tools` (or your buffer's `gptel-tools`).
 

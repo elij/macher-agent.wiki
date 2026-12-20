@@ -11,7 +11,7 @@
 | `macher-agent-zero-mem` | Optional | `macher-agent` (pairs with `macher-agent-wire` for automatic horizon rollover) | Pre-horizon Fixed-Point PPR associative memory recall (`search_conversation_history`, `search_parent_conversation_history`) |
 | `macher-agent-sandbox` | Optional | `macher-agent` | Cooperative yielding Elisp sandbox (`ptc_execution`), PTC-only mode, `delegate_tasks_to_subagents`, `execute_subagents`, `spawn_subagent`, `send_message`, `wait_for_message`, allow-listed CLI runner |
 | `macher-agent-vfs` | Optional | `macher` 0.5.2+, `macher-agent`, `macher-agent-sandbox` | Copy-on-Write VFS isolation, diff/patch review, VFS Elisp file shims, advisory locks, `wait_for_vfs_semaphore`, `search_in_workspace`, `read_media_in_workspace`, buffer scoping (`list/read/write/multi_edit/commit_buffer`) |
-| `macher-agent-skills` | Optional | `macher-agent`, `macher-agent-sandbox`, `macher-agent-vfs` | Bundled skills (`plan`, `swarm`, `swarm-verifier`, `swarm-monitor`, `ratchet-router`, `ratchet-synthesiser`, `skill-creator`, `tool-creator`, `skill-converter`, `inkscape-multipage-presentation`), swarm tools (`list_available_presets`, `swarm_watch`, `swarm_nudge`), and CLI tools (`cargo`, `rustc`, `rustup`, `ruskel`, `git`, `make`, `uv`, `deno`, `lean`, `wrangler`) |
+| `macher-agent-skills` | Optional | `macher-agent`, `macher-agent-sandbox`, `macher-agent-vfs` | Bundled skills (`plan`, `swarm`, `swarm-verifier`, `ratchet-router`, `ratchet-synthesiser`, `skill-creator`, `tool-creator`, `skill-converter`, `inkscape-multipage-presentation`), preset discovery tool (`list_available_presets`), and CLI tools (`cargo`, `rustc`, `rustup`, `ruskel`, `git`, `make`, `uv`, `deno`, `lean`, `wrangler`) |
 
 ## Installing packages
 
@@ -149,7 +149,8 @@ For local or custom `gptel` models, attach `:context-window` (in thousands of to
 | --- | --- | --- |
 | `macher-agent-skill-directories` | `nil` | Extra user directories scanned for `SKILL.md` files, `commands/`, and `scripts/` |
 | `macher-agent-async-handoff-timeout` | `10.0` | Seconds before `delegate_tasks_to_subagents` or hydrated CLI tools hand off to async push (`nil` or `0` disables) |
-| `macher-agent-wait-message-timeout` | `120.0` | Bounded timeout (seconds) for `wait_for_message` (`nil` disables timeout) |
+| `macher-agent-wait-message-timeout` | `120.0` | Bounded timeout (seconds) for `wait_for_message` (`nil` disables timeout); automatically defers while any sibling in the same delegated batch is actively working |
+| `macher-agent-deadlock-check-delay` | `0.15` | Debounce delay (seconds) before checking a delegated batch for peer deadlock |
 | `macher-agent-context-compaction-ratio` | `0.25` | Fraction of the derived snip budget reclaimed (dropped) on each truncation epoch (keeps `1 - ratio`, i.e. 75% at `0.25`) |
 | `macher-agent-prompt-transformers` | `'(macher-agent-transformer-deduplicate-tools)` | Buffer-local prompt transformers run before transmission |
 | `macher-agent-max-duplicate-tools` | `2` | Max identical tool invocations retained in outgoing prompt history |

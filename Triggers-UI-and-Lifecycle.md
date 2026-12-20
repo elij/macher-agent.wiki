@@ -254,7 +254,7 @@ Saved Markdown/text `gptel` chat transcripts include file-local variable blocks 
 
 > **Notes**:
 > - Org-mode `gptel` transcripts store session metadata in Org properties rather than Emacs file-local variables, so `hack-local-variables-hook` only applies to Markdown/text transcripts.
-> - If a saved transcript lives outside a Git or project root, `(macher-agent-mode 1)` would otherwise prompt to initialize a Git repository or signal a `user-error`; wrapping it in `ignore-errors` keeps non-project files opening cleanly (run `M-x macher-agent-force-enable` manually when you want workspace tracking there).
+> - If a saved transcript lives outside a Git or project root, `(macher-agent-mode 1)` would otherwise prompt to initialise a Git repository or signal a `user-error`; wrapping it in `ignore-errors` keeps non-project files opening cleanly (run `M-x macher-agent-force-enable` manually when you want workspace tracking there).
 
 ---
 
