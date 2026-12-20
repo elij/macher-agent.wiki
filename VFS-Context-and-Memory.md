@@ -19,15 +19,17 @@ Every agent workspace runs against an in-memory Copy-on-Write (CoW) Virtual File
 
 ### Everyday VFS workflow
 
+When a turn finishes with staged edits and `macher-agent-suppress-patch` is `nil` (the default on user chat buffers), `macher-agent-vfs` opens the `diff-mode` patch buffers (`*macher-diff-patch:...*` for files and `*macher-buffer-patch:...*` for authorised Emacs buffers) automatically.
+
 | Action | Command |
 | --- | --- |
-| Review staged file & buffer diffs | `M-x macher-agent-vfs-diff-review` |
+| Reopen or preview staged file & buffer diffs | `M-x macher-agent-vfs-diff-review` |
 | Apply reviewed file patch back to disk | `M-x macher-agent-vfs-apply-patch` (switch into the `*macher-diff-patch:...*` `diff-mode` buffer first) |
 | Discard staged edits & reset to disk baseline | `M-x macher-agent-clear-context` |
 | Authorise a non-file Emacs buffer for agent reads/edits | `M-x macher-agent-vfs-add-buffer-to-scope` |
 | Enable workspace tracking outside a Git repo | `M-x macher-agent-force-enable` (note: hydrated CLI tools below still require a Git repo) |
 
-> **Tip**: Because `macher-agent-vfs-diff-review` opens standard Emacs `diff-mode` buffers, you can also apply or revert individual hunks with `M-x diff-apply-hunk` (or `C-u M-x diff-apply-hunk` to reverse a hunk). `macher-agent-vfs-apply-patch` applies physical file patches via `git apply` (or `patch`); it does not modify non-file Emacs buffers.
+> **Tip**: Because the staged patch buffers use standard Emacs `diff-mode`, you can also apply or revert individual hunks with `M-x diff-apply-hunk` (or `C-u M-x diff-apply-hunk` to reverse a hunk). `macher-agent-vfs-apply-patch` applies physical file patches via `git apply` (or `patch`); it does not modify non-file Emacs buffers.
 
 ### Scoping non-file Emacs buffers (`macher-agent-vfs-add-buffer-to-scope`)
 
@@ -35,7 +37,7 @@ Workspace files on disk are accessible automatically via file tools, but non-fil
 
 1. Run `M-x macher-agent-vfs-add-buffer-to-scope` and select the buffer to authorise it for the current workspace context.
 2. The agent can then inspect or stage edits to that buffer using the VFS buffer tools (`list_buffers_in_workspace`, `read_buffer_in_workspace`, `write_buffer_in_workspace`, `multi_edit_buffer_in_workspace`, `commit_buffer`).
-3. Staged buffer edits never mutate the live Emacs buffer immediately: `M-x macher-agent-vfs-diff-review` renders them in a separate `*macher-buffer-patch:...*` diff buffer (alongside `*macher-diff-patch:...*` for files). Apply non-conflicting staged buffer edits into live buffers from Elisp with `(macher-agent-vfs-apply-virtual-buffers)`, or discard all staged file and buffer edits with `M-x macher-agent-clear-context`.
+3. Staged buffer edits never mutate the live Emacs buffer immediately: they are rendered in a separate `*macher-buffer-patch:...*` diff buffer (alongside `*macher-diff-patch:...*` for files), opened automatically on turn completion or on demand via `M-x macher-agent-vfs-diff-review`. Apply non-conflicting staged buffer edits into live buffers from Elisp with `(macher-agent-vfs-apply-virtual-buffers)`, or discard all staged file and buffer edits with `M-x macher-agent-clear-context`.
 
 ### Hydrated CLI tools and workspace search
 
