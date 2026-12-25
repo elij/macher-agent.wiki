@@ -39,13 +39,13 @@ Stateless inline `gptel-make-tool` shims in `packages/macher-agent/skills/script
 
 ### Bundled allow-listed CLI tools (`macher-agent-skills` & `macher-agent-vfs`)
 
-- **VFS-hydrated with automatic 10-second async handoff** (built via `macher-agent-sandbox-make-cli-function`; run directly without a shell against a temporary on-disk copy reflecting uncommitted VFS edits):
+- **VFS-hydrated (`:workdir :vfs`, default) with automatic 10-second async handoff** (built via `macher-agent-sandbox-make-cli-function`; run directly without a shell against a temporary on-disk copy reflecting uncommitted VFS edits):
   - **Rust**: `cargo`, `rustup`, `ruskel`
   - **Build**: `make`
   - **JS/TS, Python, Lean, Cloudflare**: `deno`, `uv`, `lean`, `wrangler`
   - **Search (`macher-agent-vfs`)**: `search_in_workspace` (powered by `rg` via `macher-agent-sandbox-run-cli`)
-- **Non-hydrated read-only inspection**: `rustc` runs with `:vfs nil` (15-second timeout) for read-only queries (`--version`, `-V`, `-vV`, `--explain`, `--print`).
-- **Direct workspace-root Git**: `git` runs allow-listed read-only subcommands plus `pull` directly in the physical workspace root (60-second timeout, no VFS hydration or 10-second async handoff), and **refuses to run** whenever the VFS holds uncommitted edits covering git-tracked files.
+- **Empty temp directory (`:workdir :empty`)**: `rustc` runs read-only inspection queries (`--version`, `-V`, `-vV`, `--explain`, `--print`) inside a disposable empty temporary directory (15-second timeout, cleaned up on exit or abort).
+- **Direct workspace root (`:workdir :workspace`)**: `git` runs allow-listed read-only subcommands plus `pull` directly in the physical workspace root via `macher-agent-sandbox-make-cli-function` (60-second timeout, 10-second async handoff), using an async `:preflight-fn` that **refuses to run** whenever the VFS holds uncommitted edits covering git-tracked files.
 
 ## Writing a `SKILL.md`
 
@@ -258,15 +258,20 @@ To target any provider with a custom request payload (for example OpenAI Respons
 
 Program-Aided Language Models (PAL) offload exact calculations, parsing, or builds to deterministic runtimes instead of token prediction.
 
-> **Script tool authoring rules (`<skills-dir>/scripts/*.el`):**
-> - **Three standard tool patterns**: use `gptel-make-tool` for pure Emacs Lisp tools (wrapping `:async t` handlers in `macher-agent-with-presentation-context` when accessing `context` or async callbacks), pair `gptel-make-tool` with `macher-agent-sandbox-cli-args` and `macher-agent-sandbox-make-cli-function` for allow-listed VFS-hydrated CLI tools (below), or use `macher-agent-make-server-tool` / `macher-agent-make-server-tool-function` for stateless provider server-side tools (above).
-> - **AST security check (`macher-agent-secure-ast-p`)**: scripts are rejected if they contain `defun`, `cl-defun`, `defvar`, `defcustom`, `defmacro`, `defalias`, `fset`, `eval`, `advice-add`, or `setq-default` anywhere in the file. Define helpers with `cl-labels` or `let`-bound `lambda`s inside the top-level `(setq macher-agent-<name>-tool ...)` form.
+> **Script tool authoring & trust rules (`<skills-dir>/scripts/*.el`):**
+> - **Three standard tool patterns**: use `gptel-make-tool` for pure Emacs Lisp tools (wrapping `:async t` handlers in `macher-agent-with-presentation-context` when accessing `context` or async callbacks), pair `gptel-make-tool` with `macher-agent-sandbox-cli-args` and `macher-agent-sandbox-make-cli-function` for allow-listed CLI tools (below), or use `macher-agent-make-server-tool` / `macher-agent-make-server-tool-function` for stateless provider server-side tools (above).
+> - **Bundled & user directories (`macher-agent-skill-directories`)**: trusted Emacs Lisp validated by `macher-agent-secure-ast-p` — scripts are rejected if they contain `defun`, `cl-defun`, `defvar`, `defcustom`, `defmacro`, `defalias`, `fset`, `eval`, `advice-add`, or `setq-default` anywhere in the file. Define helpers with `cl-labels` or `let`-bound `lambda`s inside the top-level `(setq macher-agent-<name>-tool ...)` form.
+> - **Workspace-local scripts (`<cwd>/skills/.../scripts/*.el` and VFS-staged scripts)**: evaluated inside the PTC sandbox interpreter (`macher-agent-sandbox`) with isolated `setq` and `ptc-function` tables, bounded CPU (`macher-agent-sandbox-workspace-eval-cpu-budget`), jailed `:resolve-dir-fn` file lookups, and capability-restricted CLI constructors (only `:workdir :vfs` or `:empty`; `:workdir :workspace`, `:before-run-fn`, `:preflight-fn`, and `:on-push` are refused). Without `macher-agent-sandbox` installed (`macher-agent-evaluate-tool-forms-function` defaults to `nil`), workspace tool scripts are refused cleanly.
 > - **Naming alignment**: keep the filename (`pytest.el`), `:name` (`"pytest"`), and variable (`macher-agent-pytest-tool`) aligned.
 > - **Enabling the tool**: after saving to a user skill directory, run `M-x macher-agent-initialize-skills` (workspace VFS edits reload automatically) and add `"pytest"` to a skill's `allowed-tools` (or your buffer's `gptel-tools`).
 
 ### Preferred pattern: `macher-agent-sandbox-make-cli-function`
 
-To wrap any allow-listed CLI tool (non-blocking, VFS-hydrated, cancel-scope safe, 10s sync-then-async push), place a script in `<skills-dir>/scripts/<name>.el`:
+To wrap any allow-listed CLI tool (non-blocking, cancel-scope safe, 10s sync-then-async push), place a script in `<skills-dir>/scripts/<name>.el` and pick an explicit `:workdir`:
+
+- `:vfs` (default) — hydrate a temporary CoW snapshot containing uncommitted VFS edits.
+- `:empty` — run inside a disposable empty temporary directory (ideal for stateless inspection or pure compute; no workspace root required, cleaned up on exit or abort).
+- `:workspace` — run directly in the physical workspace root (trusted bundled/user scripts only; refused in workspace-local scripts). Trusted scripts may also supply an async `:preflight-fn` or synchronous `:before-run-fn`.
 
 **Host Emacs Lisp (`<skills-dir>/scripts/pytest.el`):**
 
@@ -287,7 +292,7 @@ To wrap any allow-listed CLI tool (non-blocking, VFS-hydrated, cancel-scope safe
        :function (macher-agent-sandbox-make-cli-function
                   :command "pytest"
                   :subcommand-mode nil
-                  :vfs t)))
+                  :workdir :vfs)))
 ```
 
 ### Custom external runtime evaluator (Deno PAL example)
@@ -317,12 +322,12 @@ When you need custom argument handling instead of the standard CLI schema (for e
                     (list "deno" "eval" code)
                     callback
                     :context context
-                    :vfs nil
+                    :workdir :empty
                     :label "eval_deno")
                    nil)))
 ```
 
-(Pass `:vfs t` instead of `:vfs nil` if the evaluated script needs to read uncommitted VFS files.) For pure Emacs Lisp compute, `ptc_execution` already provides a built-in yielding PAL sandbox with zero external processes.
+(Pass `:workdir :vfs` instead of `:workdir :empty` if the evaluated script needs to read uncommitted VFS files.) For pure Emacs Lisp compute, `ptc_execution` already provides a built-in yielding PAL sandbox with zero external processes.
 
 ## Use-case: Agent-native artefacts (Org visual recaps)
 

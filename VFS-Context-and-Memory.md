@@ -41,11 +41,11 @@ Workspace files on disk are accessible automatically via file tools, but non-fil
 
 ### Hydrated CLI tools and workspace search
 
-CLI tools built with `macher-agent-sandbox-make-cli-function` or `macher-agent-sandbox-run-cli` — including `search_in_workspace` (powered by `rg`) plus bundled `cargo`, `rustup`, `ruskel`, `make`, `deno`, `uv`, `lean`, and `wrangler` tools — automatically hydrate a temporary directory with the current VFS overlay (via `git` + `rsync`, requiring a Git-backed workspace and bounded by `macher-agent-vfs-rsync-timeout`, default `60.0`s). This means tests, builds, and searches always see uncommitted VFS changes without mutating your real working tree. Commands running longer than `macher-agent-async-handoff-timeout` (`10.0`s) return `[ASYNC HANDOFF]` and push their final output back automatically.
+CLI tools built with `macher-agent-sandbox-make-cli-function` or `macher-agent-sandbox-run-cli` choose an explicit `:workdir` mode (`:vfs` by default), and all three modes participate in cancel scopes and automatic `10.0`s sync-then-async handoff (`macher-agent-async-handoff-timeout`):
 
-Two bundled CLI tools behave differently by design:
-- **`rustc`**: runs read-only inspection queries directly with `:vfs nil` (no temporary copy, `15`s timeout).
-- **`git`**: runs read-only inspection commands and `pull` directly in the physical workspace root (`60`s timeout, no VFS hydration or 10s async handoff) and refuses to execute while the VFS has uncommitted changes covering git-tracked files.
+- **`:workdir :vfs` (default)**: `search_in_workspace` (powered by `rg`) plus bundled `cargo`, `rustup`, `ruskel`, `make`, `deno`, `uv`, `lean`, and `wrangler` tools hydrate a temporary directory with the current VFS overlay (via `git` + `rsync`, requiring a Git-backed workspace and bounded by `macher-agent-vfs-rsync-timeout`, default `60.0`s). Tests, builds, and searches always see uncommitted VFS changes without mutating your real working tree.
+- **`:workdir :empty`**: `rustc` runs read-only inspection queries inside a disposable empty temporary directory (`15`s timeout, removed automatically on exit or abort).
+- **`:workdir :workspace`** (trusted bundled/user scripts only): `git` runs allow-listed read-only subcommands and `pull` directly in the physical workspace root (`60`s timeout) with an async `:preflight-fn` that refuses to execute while the VFS has uncommitted changes covering git-tracked files.
 
 If you also use `macher-agent-sandbox-ptc-only`, enable `(setq macher-agent-vfs-elisp-shims-mode t)` so PTC scripts can read and write VFS paths using standard Emacs Lisp functions (`insert-file-contents`, `write-region`, `directory-files`, etc.). See [PTC and Advanced Workflows](https://github.com/elij/macher-agent/wiki/PTC-and-Advanced-Workflows#vfs-elisp-shims-macher-agent-vfs-elisp-shims-mode).
 

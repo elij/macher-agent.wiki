@@ -186,6 +186,7 @@ For local or custom `gptel` models, attach `:context-window` (in thousands of to
 ### Related constants & buffer-local toggles
 
 - `macher-agent-chars-per-token` (`defconst`, `4`) and `macher-agent-default-snip-chars` (`defconst`, `2000000`) — fallback snip-budget math when a model lacks `:context-window` (see [VFS, Context, and Memory](https://github.com/elij/macher-agent/wiki/VFS-Context-and-Memory)).
+- `macher-agent-evaluate-tool-forms-function` (`defvar`, `nil`) — host protocol hook evaluating workspace-local tool scripts (`<cwd>/skills/.../scripts/*.el`). Defaults to `nil` (refusing untrusted workspace scripts); `macher-agent-sandbox-install` binds it to evaluate workspace scripts inside the PTC sandbox (bounded by `macher-agent-sandbox-workspace-eval-cpu-budget`, default `5.0`s).
 - `macher-agent-sandbox-bypass` (`defvar-local`, `nil`) — per-buffer opt-in letting PTC scripts evaluate full host Emacs Lisp directly (see [PTC and Advanced Workflows](https://github.com/elij/macher-agent/wiki/PTC-and-Advanced-Workflows)).
 - `macher-agent-server-tool-request-params-function` (`defvar`, `nil`) — optional global hook `(lambda (server-tools backend) ...)` overriding the default server-tool `:request-params` payload builder for custom providers (see [Skills and Custom Tools](https://github.com/elij/macher-agent/wiki/Skills-and-Custom-Tools#use-case-provider-hosted-server-tools)).
 
