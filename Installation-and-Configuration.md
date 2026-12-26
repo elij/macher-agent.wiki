@@ -148,6 +148,7 @@ For local or custom `gptel` models, attach `:context-window` (in thousands of to
 | Variable | Default | Purpose |
 | --- | --- | --- |
 | `macher-agent-skill-directories` | `nil` | Extra user directories scanned for `SKILL.md` files, `commands/`, and `scripts/` |
+| `macher-agent-trusted-workspaces` | `nil` | Risky list of workspace directory prefixes whose clean on-disk tool scripts evaluate as trusted host Emacs Lisp (also honours Emacs 30 `trusted-content` entries excluding `:all`; VFS-staged edits remain sandboxed) |
 | `macher-agent-async-handoff-timeout` | `10.0` | Seconds before `delegate_tasks_to_subagents` or hydrated CLI tools hand off to async push (`nil` or `0` disables) |
 | `macher-agent-wait-message-timeout` | `120.0` | Bounded timeout (seconds) for `wait_for_message` (`nil` disables timeout); automatically defers while any sibling in the same delegated batch is actively working |
 | `macher-agent-deadlock-check-delay` | `0.15` | Debounce delay (seconds) before checking a delegated batch for peer deadlock |
